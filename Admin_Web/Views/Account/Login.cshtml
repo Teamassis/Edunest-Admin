@@ -1,0 +1,125 @@
+﻿@{
+    Layout = "_LoginLayout";
+    ViewData["Title"] = "Login";
+}
+
+<div class="login-card">
+
+    <!-- Login icon -->
+    <div class="login-icon">
+        <span>↪</span>
+    </div>
+
+    <!-- Heading -->
+    <h1>Sign in with email</h1>
+
+    <p class="login-description">
+        Make a new doc to bring your words, data,<br />
+        and teams together. For free
+    </p>
+
+
+    <form method="post">
+
+        <!-- Email -->
+        <div class="login-input">
+
+            <span class="input-icon">✉</span>
+
+            <input type="email"
+                   name="email"
+                   placeholder="Email"
+                   autocomplete="email"
+                   required />
+
+        </div>
+
+
+        <!-- Password -->
+        <div class="login-input">
+
+            <span class="input-icon">🔒</span>
+
+            <input type="password"
+                   name="password"
+                   placeholder="Password"
+                   autocomplete="current-password"
+                   required />
+
+            <button type="button"
+                    class="password-toggle"
+                    onclick="togglePassword()">
+                ◉
+            </button>
+
+        </div>
+
+
+        <!-- Forgot password -->
+        <div class="forgot-password">
+            <a href="#">Forgot password?</a>
+        </div>
+
+
+        <!-- Login -->
+        <button type="submit" class="login-button">
+            Get Started
+        </button>
+
+    </form>
+
+
+    <!-- Error -->
+    @if (!string.IsNullOrEmpty(ViewBag.Error))
+    {
+        <div class="login-error">
+            @ViewBag.Error
+        </div>
+    }
+
+
+    <!-- Divider -->
+    <div class="login-divider">
+        <span></span>
+        <small>Or sign in with</small>
+        <span></span>
+    </div>
+
+
+    <!-- Social login -->
+    <div class="social-buttons">
+
+        <button type="button" class="social-button">
+            <span class="google">G</span>
+        </button>
+
+        <button type="button" class="social-button">
+            <span class="facebook">f</span>
+        </button>
+
+        <button type="button" class="social-button">
+            <span class="apple">●</span>
+        </button>
+
+    </div>
+
+</div>
+
+
+@section Scripts {
+
+    <script>
+        function togglePassword() {
+            const password = document.querySelector(
+                'input[name="password"]'
+            );
+
+            if (password.type === "password") {
+                password.type = "text";
+            } else {
+                password.type = "password";
+            }
+        }
+    </script>
+
+}

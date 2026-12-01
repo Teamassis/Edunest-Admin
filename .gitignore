@@ -1,0 +1,9 @@
+.vs/
+bin/
+obj/
+node_modules/
+.env
+*.user
+*.suo
+*.cache
+firebase_key.json

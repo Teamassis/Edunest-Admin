@@ -1,0 +1,287 @@
+﻿@model EduNestAdmin.Models.FaqViewModel
+@{
+    ViewData["Title"] = "FAQ & Access Control";
+}
+
+<style>
+    .fq-header h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .fq-header p {
+        margin: 2px 0 20px;
+        font-size: 13px;
+        color: #64748b;
+    }
+
+    .fq-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 24px;
+        margin-bottom: 24px;
+    }
+
+        .fq-card h3 {
+            margin: 0 0 16px;
+            font-size: 16px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+    .fq-roles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+    }
+
+    .fq-role {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 14px 16px;
+    }
+
+    .fq-role-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+    }
+
+    .fq-role-name {
+        font-size: 14px;
+        font-weight: 600;
+        color: #0f172a;
+    }
+
+    .fq-role-badge {
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .fq-role p {
+        margin: 0;
+        font-size: 12px;
+        color: #64748b;
+    }
+
+    .fq-search {
+        width: 100%;
+        padding: 10px 14px;
+        margin-bottom: 16px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background: #f8fafc;
+        font-size: 14px;
+        box-sizing: border-box;
+    }
+
+    .fq-item {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        margin-bottom: 12px;
+        overflow: hidden;
+    }
+
+    .fq-q {
+        width: 100%;
+        text-align: left;
+        background: none;
+        border: none;
+        padding: 14px 18px;
+        cursor: pointer;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 14px;
+        font-weight: 600;
+        color: #0f172a;
+    }
+
+        .fq-q .fq-arrow {
+            transition: transform .2s;
+            color: #94a3b8;
+        }
+
+    .fq-item.open .fq-arrow {
+        transform: rotate(180deg);
+    }
+
+    .fq-a {
+        display: none;
+        padding: 0 18px 14px;
+        font-size: 13px;
+        color: #64748b;
+    }
+
+    .fq-item.open .fq-a {
+        display: block;
+    }
+
+    .fq-add {
+        display: grid;
+        gap: 10px;
+        margin-bottom: 20px;
+        padding: 16px;
+        border: 1px dashed #cbd5e1;
+        border-radius: 12px;
+    }
+
+        .fq-add input, .fq-add textarea {
+            width: 100%;
+            padding: 10px 14px;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            background: #fff;
+            font-size: 14px;
+            font-family: inherit;
+            box-sizing: border-box;
+        }
+
+    .fq-btn {
+        padding: 9px 18px;
+        border: none;
+        border-radius: 10px;
+        background: #4f46e5;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        justify-self: start;
+    }
+
+        .fq-btn:hover {
+            background: #4338ca;
+        }
+
+    .fq-del {
+        border: none;
+        background: #fee2e2;
+        color: #b91c1c;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        margin-top: 10px;
+    }
+
+    .fq-alert {
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 13px;
+        margin-bottom: 16px;
+    }
+
+        .fq-alert.ok {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .fq-alert.err {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+    .fq-empty {
+        display: none;
+        text-align: center;
+        padding: 24px;
+        color: #94a3b8;
+        font-size: 14px;
+    }
+</style>
+
+<div class="fq-header">
+    <h2>FAQ &amp; Access Control</h2>
+    <p>Frequently asked questions and RBAC policy settings</p>
+</div>
+
+<div class="fq-card">
+    <h3>Role-Based Access Control (RBAC) Settings</h3>
+    <div class="fq-roles">
+        @foreach (var r in Model.Roles)
+        {
+            <div class="fq-role">
+                <div class="fq-role-top">
+                    <span class="fq-role-name">@r.Name</span>
+                    <span class="fq-role-badge" style="color:@r.BadgeColor">@r.Badge</span>
+                </div>
+                <p>@r.Description</p>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="fq-card">
+    <h3>Frequently Asked Questions (FAQ)</h3>
+
+    @if (TempData["FaqSuccess"] != null)
+    {
+        <div class="fq-alert ok">@TempData["FaqSuccess"]</div>
+    }
+    @if (TempData["FaqError"] != null)
+    {
+        <div class="fq-alert err">@TempData["FaqError"]</div>
+    }
+
+    <form asp-action="Create" method="post" class="fq-add">
+        <input type="text" name="question" placeholder="New question..." maxlength="300" required />
+        <textarea name="answer" rows="3" placeholder="Answer..." maxlength="2000" required></textarea>
+        <button type="submit" class="fq-btn">+ Add FAQ</button>
+    </form>
+
+    <input id="faqSearch" class="fq-search" type="text" placeholder="Search questions..." />
+
+    <div id="faqList">
+        @{
+            var i = 1;
+        }
+        @foreach (var f in Model.Faqs)
+        {
+            <div class="fq-item" data-search="@((f.Question + " " + f.Answer).ToLower())">
+                <button type="button" class="fq-q">
+                    <span>@i. @f.Question</span>
+                    <span class="fq-arrow">▾</span>
+                </button>
+                <div class="fq-a">
+                    <div>@f.Answer</div>
+                    <form asp-action="Delete" method="post"
+                          onsubmit="return confirm('Delete this FAQ?');">
+                        <input type="hidden" name="id" value="@f.Id" />
+                        <button type="submit" class="fq-del">🗑 Delete</button>
+                    </form>
+                </div>
+            </div>
+            i++;
+        }
+    </div>
+
+    <div id="faqEmpty" class="fq-empty" style="@(Model.Faqs.Any() ? "" : "display:block")">
+        @(Model.Faqs.Any() ? "No matching questions found." : "No FAQ yet. Add your first question above.")
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        document.querySelectorAll('.fq-q').forEach(btn => {
+            btn.addEventListener('click', () => btn.parentElement.classList.toggle('open'));
+        });
+
+        document.getElementById('faqSearch').addEventListener('input', function () {
+            const q = this.value.toLowerCase();
+            let visible = 0;
+            document.querySelectorAll('#faqList .fq-item').forEach(item => {
+                const show = item.dataset.search.includes(q);
+                item.style.display = show ? '' : 'none';
+                if (show) visible++;
+            });
+            document.getElementById('faqEmpty').style.display = visible === 0 ? 'block' : 'none';
+        });
+    </script>
+}

@@ -1,0 +1,110 @@
+﻿@model EduNestAdmin.Models.DashboardViewModel
+@{
+    ViewData["Title"] = "Dashboard Overview";
+}
+
+<div class="page-header">
+    <h1 class="page-title">Dashboard Overview</h1>
+    <p class="page-subtitle">Real-time metrics, system stats, and analytics</p>
+</div>
+
+<!-- ============ STAT CARDS ============ -->
+<section class="stat-grid">
+
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">Active Users</span>
+            <span class="stat-icon stat-icon--indigo">👥</span>
+        </div>
+        <div class="stat-value">@Model.ActiveUsers / @Model.TotalUsers</div>
+        <div class="stat-foot stat-foot--positive">↗ +@Model.ActiveUsersGrowthPercent% this month</div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">Library Files</span>
+            <span class="stat-icon stat-icon--purple">📊</span>
+        </div>
+        <div class="stat-value">@Model.TotalLibraryItems PDFs</div>
+        <div class="stat-foot">@Model.DepartmentsTracked Departments Tracked</div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">Open Tickets</span>
+            <span class="stat-icon stat-icon--amber">💬</span>
+        </div>
+        <div class="stat-value">@Model.TotalReports Reports</div>
+        <div class="stat-foot stat-foot--warning">Requires Attention</div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-card-top">
+            <span class="stat-label">System Status</span>
+            <span class="stat-icon stat-icon--green">🛡️</span>
+        </div>
+        <div class="stat-value stat-value--green">@Model.SystemUptimePercent%</div>
+        <div class="stat-foot stat-foot--positive">All Clusters Online</div>
+    </div>
+</section>
+
+<!-- ============ LOWER PANELS ============ -->
+<section class="panel-grid">
+
+    <div class="panel">
+        <div class="panel-header">
+            <h2>Department Repository Activity</h2>
+            <a asp-controller="Library" asp-action="Index" class="panel-link">View All Library →</a>
+        </div>
+
+        <div class="activity-list">
+            @foreach (var dept in Model.DepartmentActivity)
+            {
+                <div class="activity-row">
+                    <div class="activity-row-top">
+                        <span class="activity-name">
+                            @dept.Name @(!string.IsNullOrWhiteSpace(dept.Code) ? $"({dept.Code})" : "")
+                        </span>
+                        <span class="activity-count">@dept.DocumentCount Documents</span>
+                    </div>
+                    <div class="progress-track">
+                        <div class="progress-fill" style="width:@dept.ProgressPercent%"></div>
+                    </div>
+                </div>
+            }
+
+            @if (!Model.DepartmentActivity.Any())
+            {
+                <p class="empty-state">No library activity yet — create a subject to get started.</p>
+            }
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-header">
+            <h2>Quick Administrative Actions</h2>
+        </div>
+
+        <div class="quick-actions">
+            <a asp-controller="Account" asp-action="Login" class="quick-action">
+                <span class="quick-action-icon quick-action-icon--indigo">👤</span>
+                <span>Add New User</span>
+                <span class="quick-action-arrow">›</span>
+            </a>
+
+            <a asp-controller="Library" asp-action="CreateLesson" class="quick-action">
+                <span class="quick-action-icon quick-action-icon--blue">⬆️</span>
+                <span>Upload Library PDF</span>
+                <span class="quick-action-arrow">›</span>
+            </a>
+
+            <a asp-controller="Library" asp-action="Create" class="quick-action">
+                <span class="quick-action-icon quick-action-icon--purple">🏷️</span>
+                <span>Create Department</span>
+                <span class="quick-action-arrow">›</span>
+            </a>
+        </div>
+
+        <p class="panel-footnote">EduNet Core Engine v4.2 Stable</p>
+    </div>
+</section>

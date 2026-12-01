@@ -1,0 +1,97 @@
+﻿@{
+    // Current controller name, used to highlight the matching sidebar link
+    var currentController =
+        ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+
+    string Active(string controllerName) =>
+        string.Equals(currentController, controllerName, StringComparison.OrdinalIgnoreCase)
+            ? "active"
+            : "";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Admin_Web</title>
+    <script type="importmap"></script>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/Admin_Web.styles.css" asp-append-version="true" />
+</head>
+<body>
+
+    <header class="sidebar">
+
+        <div class="sidebar-brand">
+            <span>Edu</span>Nest
+        </div>
+
+        <nav class="sidebar-nav">
+
+            <a asp-controller="Dashboard"
+               asp-action="Index"
+               class="sidebar-link @Active("Dashboard")">
+                <span class="sidebar-icon">▦</span>
+                <span>Dashboard</span>
+            </a>
+
+            <a asp-controller="Users"
+               asp-action="Index"
+               class="sidebar-link @Active("Users")">
+                <span class="sidebar-icon">⌂</span>
+                <span>Users</span>
+            </a>
+
+            <a asp-controller="Library"
+               asp-action="Index"
+               class="sidebar-link @Active("Library")">
+                <span class="sidebar-icon">▤</span>
+                <span>Library</span>
+            </a>
+
+            <a asp-controller="Reports"
+               asp-action="Index"
+               class="sidebar-link @Active("Reports")">
+                <span class="sidebar-icon">✉</span>
+                <span>Report from user</span>
+            </a>
+
+            <a asp-controller="Faq"
+               asp-action="Index"
+               class="sidebar-link @Active("Faq")">
+                <span class="sidebar-icon">⚙</span>
+                <span>FAQ &amp; Access Control</span>
+            </a>
+
+        </nav>
+
+        <div class="sidebar-bottom">
+            <a asp-controller="Account"
+               asp-action="Logout"
+               class="sidebar-link logout-link">
+                <span class="sidebar-icon">↪</span>
+                <span>Log out</span>
+            </a>
+        </div>
+
+    </header>
+
+
+    <div class="main-wrapper">
+
+        <main role="main" class="main-content">
+            @RenderBody()
+        </main>
+
+    </div>
+
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+
+    @await RenderSectionAsync("Scripts", required: false)
+
+</body>
+</html>

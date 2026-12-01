@@ -1,0 +1,258 @@
+﻿@model List<EduNestAdmin.Models.UserViewModel>
+@{
+    ViewData["Title"] = "Users";
+}
+
+<style>
+    .um-header h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .um-header p {
+        margin: 2px 0 20px;
+        font-size: 13px;
+        color: #64748b;
+    }
+
+    .um-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        margin-bottom: 20px;
+    }
+
+    .um-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 16px 20px;
+        gap: 12px;
+    }
+
+    .um-search {
+        flex: 0 1 380px;
+        padding: 10px 14px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background: #f8fafc;
+        font-size: 14px;
+    }
+
+    .um-btn {
+        padding: 9px 16px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        border: none;
+        cursor: pointer;
+    }
+
+    .um-btn-light {
+        background: #f1f5f9;
+        color: #334155;
+    }
+
+    .um-table-head {
+        display: flex;
+        justify-content: space-between;
+        padding: 16px 24px;
+        font-size: 14px;
+        font-weight: 700;
+        color: #0f172a;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+        .um-table-head span {
+            font-size: 12px;
+            font-weight: 400;
+            color: #94a3b8;
+        }
+
+    table.um-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .um-table th {
+        text-align: left;
+        padding: 14px 24px;
+        font-size: 11px;
+        letter-spacing: .05em;
+        color: #94a3b8;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    .um-table td {
+        padding: 14px 24px;
+        border-top: 1px solid #f1f5f9;
+        font-size: 14px;
+        color: #334155;
+    }
+
+    .um-user {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .um-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: #6366f1;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 700;
+        flex-shrink: 0;
+    }
+
+    .um-name {
+        font-weight: 600;
+        color: #0f172a;
+    }
+
+    .um-email {
+        font-size: 12px;
+        color: #94a3b8;
+    }
+
+    .um-pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: #f1f5f9;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    .um-uid {
+        font-family: Consolas, monospace;
+        font-size: 12px;
+        color: #64748b;
+    }
+
+    .um-actions {
+        display: flex;
+        gap: 8px;
+    }
+
+    .um-icon-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        border: none;
+        background: #f1f5f9;
+        cursor: pointer;
+        font-size: 14px;
+    }
+
+        .um-icon-btn:hover {
+            background: #fee2e2;
+        }
+
+    .um-empty {
+        padding: 40px;
+        text-align: center;
+        color: #94a3b8;
+    }
+</style>
+
+<div class="um-header">
+    <h2>User Management</h2>
+    <p>Manage User Accounts </p>
+</div>
+
+<div class="um-card">
+    <div class="um-toolbar">
+        <input id="userSearch" class="um-search" type="text" placeholder="Search users by name or email..." />
+        <button type="button" class="um-btn um-btn-light" onclick="exportCsv()">Export CSV</button>
+    </div>
+</div>
+
+<div class="um-card">
+    <div class="um-table-head">
+        System Users Directory (@Model.Count)
+        <span>Firestore · users collection</span>
+    </div>
+
+    @if (!Model.Any())
+    {
+        <div class="um-empty">No users found.</div>
+    }
+    else
+    {
+        <table class="um-table" id="usersTable">
+            <thead>
+                <tr>
+                    <th>User Profile</th>
+                    <th>UID</th>
+                    <th>Followers</th>
+                    <th style="text-align:right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in Model)
+                {
+                    <tr data-search="@((u.Name + " " + u.Email).ToLower())">
+                        <td>
+                            <div class="um-user">
+                                <div class="um-avatar">@u.Initials</div>
+                                <div>
+                                    <div class="um-name">@u.Name</div>
+                                    <div class="um-email">@u.Email</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td><span class="um-uid">@u.Uid</span></td>
+                        <td><span class="um-pill">@u.FollowersCount followers</span></td>
+                        <td>
+                            <div class="um-actions" style="justify-content:flex-end">
+                                <form asp-action="Delete" method="post"
+                                      onsubmit="return confirm('Delete user @u.Name ?');">
+                                    <input type="hidden" name="uid" value="@u.Uid" />
+                                    <button type="submit" class="um-icon-btn" title="Delete">🗑</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        document.getElementById('userSearch').addEventListener('input', function () {
+            const q = this.value.toLowerCase();
+            document.querySelectorAll('#usersTable tbody tr').forEach(tr => {
+                tr.style.display = tr.dataset.search.includes(q) ? '' : 'none';
+            });
+        });
+
+        function exportCsv() {
+            const rows = [['Name', 'Email', 'UID', 'Followers']];
+            document.querySelectorAll('#usersTable tbody tr').forEach(tr => {
+                if (tr.style.display === 'none') return;
+                rows.push([
+                    tr.querySelector('.um-name').innerText,
+                    tr.querySelector('.um-email').innerText,
+                    tr.querySelector('.um-uid').innerText,
+                    tr.querySelector('.um-pill').innerText.replace(' followers', '')
+                ]);
+            });
+            const csv = rows.map(r => r.map(c => '"' + c.replace(/"/g, '""') + '"').join(',')).join('\n');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+            a.download = 'users.csv';
+            a.click();
+        }
+    </script>
+}

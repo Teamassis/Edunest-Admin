@@ -1,0 +1,297 @@
+﻿@model EduNestAdmin.Models.LessonViewModel
+
+@{
+    ViewData["Title"] = "Add Lesson";
+
+    string subjectId = ViewBag.SubjectId;
+    string categoryName = ViewBag.CategoryName;
+
+    List<string> existingGenerations = ViewBag.ExistingGenerations ?? new List<string>();
+    List<string> existingTypes = ViewBag.ExistingTypes ?? new List<string>();
+
+    const string AddNewValue = "__new__";
+}
+
+<div class="form-page-header">
+    <div>
+        <h2 class="form-page-title">📄 Add Lesson</h2>
+        <p class="form-page-subtitle">@categoryName</p>
+    </div>
+
+    <a asp-action="Lessons" asp-route-subjectId="@subjectId" class="form-back-btn" title="Back">✕</a>
+</div>
+
+<div class="form-page-card">
+
+    <form asp-action="CreateLesson"
+          asp-route-subjectId="@subjectId"
+          method="post"
+          enctype="multipart/form-data"
+          onsubmit="return prepareSubmit();">
+
+        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+        <!-- TITLE (full width) -->
+        <div class="mb-3">
+            <label asp-for="Title" class="upload-label">Document Title</label>
+
+            <input asp-for="Title"
+                   class="form-control"
+                   placeholder="e.g. Advanced System Architecture" />
+
+            <span asp-validation-for="Title" class="text-danger"></span>
+
+            <small class="text-muted d-block mt-1">
+                ចំណងជើងនេះនឹងបង្ហាញនៅក្នុងបញ្ជីមេរៀនរបស់និស្សិត សូមដាក់ឲ្យច្បាស់លាស់។
+            </small>
+        </div>
+
+        <div class="row g-3 mb-1">
+
+            <!-- GENERATION -->
+            <div class="col-md-6">
+                <label class="upload-label">Generation Batch (optional)</label>
+
+                @if (existingGenerations.Count > 0)
+                {
+                    <select id="generationSelect" class="form-select">
+                        <option value="">No generation</option>
+                        @foreach (var g in existingGenerations)
+                        {
+                            <option value="@g">Generation @g</option>
+                        }
+                        <option value="@AddNewValue">✏️ Add New...</option>
+                    </select>
+                }
+                else
+                {
+                    <select id="generationSelect" class="form-select" style="display:none">
+                        <option value="@AddNewValue" selected>✏️ Add New...</option>
+                    </select>
+                }
+
+                <input type="text"
+                       id="generationNewInput"
+                       class="form-control mt-2"
+                       placeholder="Example: ជំនាន់ទី19, Grade 10..."
+                       style="@(existingGenerations.Count > 0 ? "display:none" : "")" />
+
+                <input asp-for="Generation" type="hidden" id="generationHidden" />
+
+                <span asp-validation-for="Generation" class="text-danger"></span>
+            </div>
+
+            <!-- TYPE -->
+            <div class="col-md-6">
+                <label class="upload-label">Category Type</label>
+
+                @if (existingTypes.Count > 0)
+                {
+                    <select id="typeSelect" class="form-select">
+                        @foreach (var t in existingTypes)
+                        {
+                            <option value="@t">@t</option>
+                        }
+                        <option value="@AddNewValue">✏️ Add New...</option>
+                    </select>
+                }
+                else
+                {
+                    <select id="typeSelect" class="form-select" style="display:none">
+                        <option value="@AddNewValue" selected>✏️ Add New...</option>
+                    </select>
+                }
+
+                <input type="text"
+                       id="typeNewInput"
+                       class="form-control mt-2"
+                       placeholder="Example: Book, Slide, Exercise..."
+                       style="@(existingTypes.Count > 0 ? "display:none" : "")" />
+
+                <input asp-for="Type" type="hidden" id="typeHidden" />
+
+                <span asp-validation-for="Type" class="text-danger"></span>
+            </div>
+
+            <!-- FORMAT -->
+            <div class="col-md-6">
+                <label asp-for="LessonType" class="upload-label">Format</label>
+
+                <select asp-for="LessonType" class="form-select" id="lessonType">
+                    <option value="Text">Text</option>
+                    <option value="Image">Image</option>
+                    <option value="PDF">PDF</option>
+                </select>
+
+                <span asp-validation-for="LessonType" class="text-danger"></span>
+            </div>
+
+            <!-- AUTHOR (optional) -->
+            <div class="col-md-6">
+                <label asp-for="Author" class="upload-label">Author / Contributor (optional)</label>
+
+                <input asp-for="Author" class="form-control" placeholder="e.g. Dr. Alan Turing" />
+
+                <span asp-validation-for="Author" class="text-danger"></span>
+            </div>
+        </div>
+
+        <!-- Text -->
+        <div class="mb-3 mt-2" id="textSection">
+            <label asp-for="DetailText" class="upload-label">Lesson Detail</label>
+
+            <textarea asp-for="DetailText"
+                      class="form-control"
+                      rows="8"
+                      placeholder="Enter lesson content..."></textarea>
+
+            <span asp-validation-for="DetailText" class="text-danger"></span>
+        </div>
+
+        <!-- Image (dropzone) -->
+        <div class="mb-3" id="imageSection">
+            <label class="upload-label">Select Image File</label>
+
+            <label class="upload-dropzone" id="dropzoneImageLabel">
+                <span class="upload-dropzone-icon">⬆</span>
+                <span id="dropzoneImageText">Click to browse or drop image here</span>
+                <small>Maximum size: 10MB</small>
+                <input id="UploadFileImage"
+                       name="UploadFile"
+                       type="file"
+                       accept="image/*"
+                       hidden
+                       onchange="suggestTitleFromFile(this); updateDropzoneText(this, 'dropzoneImageText')" />
+            </label>
+
+            <span asp-validation-for="UploadFile" class="text-danger"></span>
+        </div>
+
+        <!-- PDF (dropzone) -->
+        <div class="mb-3" id="pdfSection">
+            <label class="upload-label">Select PDF File</label>
+
+            <label class="upload-dropzone" id="dropzonePdfLabel">
+                <span class="upload-dropzone-icon">⬆</span>
+                <span id="dropzonePdfText">Click to browse or drop PDF here</span>
+                <small>Maximum size: 50MB</small>
+                <input id="UploadFilePdf"
+                       name="UploadFile"
+                       type="file"
+                       accept="application/pdf"
+                       hidden
+                       onchange="suggestTitleFromFile(this); updateDropzoneText(this, 'dropzonePdfText')" />
+            </label>
+
+            <span asp-validation-for="UploadFile" class="text-danger"></span>
+        </div>
+
+        <!-- Buttons -->
+        <div class="d-flex gap-2 mt-4">
+            <a asp-action="Lessons" asp-route-subjectId="@subjectId" class="btn btn-outline-secondary">
+                Cancel
+            </a>
+
+            <button type="submit" class="btn-upload">
+                Upload Document
+            </button>
+        </div>
+
+    </form>
+
+</div>
+
+
+@section Scripts {
+
+    @{
+        await Html.RenderPartialAsync("_ValidationScriptsPartial");
+    }
+
+    <script>
+
+        const ADD_NEW_VALUE = "@AddNewValue";
+
+        function updateDropzoneText(input, textElId) {
+            const el = document.getElementById(textElId);
+            if (el) {
+                el.textContent = input.files[0]?.name || el.dataset.default;
+            }
+        }
+
+        document.querySelectorAll('[id^="dropzone"][id$="Text"]').forEach(el => {
+            el.dataset.default = el.textContent;
+        });
+
+        function suggestTitleFromFile(input) {
+            const titleInput = document.querySelector('[name="Title"]');
+            if (!titleInput || titleInput.value.trim() !== "") return;
+            if (!input.files || input.files.length === 0) return;
+
+            let name = input.files[0].name;
+            name = name.replace(/\.[^/.]+$/, "");
+            name = name.replace(/[_-]+/g, " ").trim();
+
+            titleInput.value = name;
+        }
+
+        function wireDropdownAddNew(selectId, textId, hiddenId) {
+
+            const select = document.getElementById(selectId);
+            const text = document.getElementById(textId);
+            const hidden = document.getElementById(hiddenId);
+
+            function refresh() {
+                const isAddNew = select.value === ADD_NEW_VALUE;
+                text.style.display = isAddNew ? "block" : "none";
+                hidden.value = isAddNew ? text.value.trim() : select.value;
+            }
+
+            select.addEventListener("change", refresh);
+            text.addEventListener("input", refresh);
+            refresh();
+
+            return refresh;
+        }
+
+        const refreshGeneration =
+            wireDropdownAddNew("generationSelect", "generationNewInput", "generationHidden");
+
+        const refreshType =
+            wireDropdownAddNew("typeSelect", "typeNewInput", "typeHidden");
+
+        function prepareSubmit() {
+            refreshGeneration();
+            refreshType();
+            return true;
+        }
+
+        function toggle(id, show) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = show ? "block" : "none";
+        }
+
+        function setFileEnabled(id, enabled) {
+            const el = document.getElementById(id);
+            if (el) el.disabled = !enabled;
+        }
+
+        function updateLessonTypeUI() {
+            const type = document.getElementById("lessonType").value;
+
+            toggle("textSection",  type === "Text");
+            toggle("imageSection", type === "Image");
+            toggle("pdfSection",   type === "PDF");
+
+            setFileEnabled("UploadFileImage", type === "Image");
+            setFileEnabled("UploadFilePdf",   type === "PDF");
+        }
+
+        document
+            .getElementById("lessonType")
+            .addEventListener("change", updateLessonTypeUI);
+
+        updateLessonTypeUI();
+
+    </script>
+}
