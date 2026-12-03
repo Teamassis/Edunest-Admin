@@ -94,16 +94,16 @@ else
             var (bg, fg, icon) = FormatStyle(lesson.LessonType ?? "");
 
             var displayTitle = !string.IsNullOrWhiteSpace(lesson.Title)
-            ? lesson.Title
-            : (lesson.Type ?? "Untitled");
+                ? lesson.Title
+                : (lesson.Type ?? "Untitled");
 
             var metaLine = string.IsNullOrWhiteSpace(lesson.FileSizeLabel)
-            ? (lesson.Type ?? "").ToUpper()
-            : $"{(lesson.Type ?? "").ToUpper()} • {lesson.FileSizeLabel}";
+                ? (lesson.Type ?? "").ToUpper()
+                : $"{(lesson.Type ?? "").ToUpper()} • {lesson.FileSizeLabel}";
 
             var addedLabel = lesson.CreatedAt.HasValue
-            ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
-            : "-";
+                ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
+                : "-";
 
             <div class="doc-card"
                  data-generation="@lesson.Generation"
@@ -139,10 +139,27 @@ else
                     <div class="doc-author">Author / Contributor: @lesson.Author</div>
                 }
 
+                @if (lesson.LessonType == "Image" && lesson.ExistingImageUrls.Count > 0)
+                {
+                    <div class="doc-thumbs">
+                        @foreach (var thumbUrl in lesson.ExistingImageUrls.Take(3))
+                        {
+                            <a href="@thumbUrl" target="_blank" rel="noopener">
+                                <img src="@thumbUrl" alt="@displayTitle" />
+                            </a>
+                        }
+
+                        @if (lesson.ExistingImageUrls.Count > 3)
+                        {
+                            <span class="doc-thumbs-more">+@(lesson.ExistingImageUrls.Count - 3)</span>
+                        }
+                    </div>
+                }
+
                 <div class="doc-footer">
                     <span class="doc-added">Added: @addedLabel</span>
 
-                    @if (!string.IsNullOrWhiteSpace(lesson.ExistingDetailUrl))
+                    @if (lesson.LessonType == "PDF" && !string.IsNullOrWhiteSpace(lesson.ExistingDetailUrl))
                     {
                         <a href="@lesson.ExistingDetailUrl" target="_blank" rel="noopener" class="doc-read-btn">
                             Read PDF
@@ -330,14 +347,15 @@ else
                     </div>
 
                     <div class="mb-3" id="imageSection">
-                        <label class="upload-label">Select Image File</label>
+                        <label class="upload-label">Select Images (you can add several)</label>
                         <label class="upload-dropzone" id="dropzoneImageLabel">
                             <span class="upload-dropzone-icon">⬆</span>
-                            <span id="dropzoneImageText">Click to browse or drop image here</span>
-                            <small>Maximum size: 10MB</small>
-                            <input id="UploadFileImage" name="UploadFile" type="file" accept="image/*" hidden
-                                   onchange="suggestTitleFromFile(this); updateDropzoneText(this, 'dropzoneImageText')" />
+                            <span id="dropzoneImageText">Click to browse or drop images here</span>
+                            <small>You can select several images · Maximum size: 10MB each</small>
+                            <input id="UploadFileImage" name="UploadImages" type="file" accept="image/*" multiple hidden
+                                   onchange="suggestTitleFromFile(this)" />
                         </label>
+                        <div id="imagePreview" class="image-preview-grid"></div>
                     </div>
 
                     <div class="mb-3" id="pdfSection">
@@ -475,23 +493,33 @@ else
                                 <textarea name="DetailText" class="form-control" rows="6">@lesson.DetailText</textarea>
                             </div>
 
-                            @if (lesson.LessonType == "Image" && !string.IsNullOrWhiteSpace(lesson.ExistingDetailUrl))
+                            @if (lesson.ExistingImageUrls.Count > 0)
                             {
-                                <div id="currentImage@(sfx)" class="form-current-preview">
-                                    <img src="@lesson.ExistingDetailUrl" style="width:56px;height:56px;object-fit:cover;border-radius:8px;" />
-                                    <small class="text-muted">Current image — upload a new file below to replace it.</small>
+                                <div id="currentImage@(sfx)" class="mb-3">
+                                    <label class="upload-label">Current Images - tick "Remove" to delete one</label>
+                                    <div class="image-preview-grid">
+                                        @foreach (var imageUrl in lesson.ExistingImageUrls)
+                                        {
+                                            <label class="image-thumb">
+                                                <img src="@imageUrl" alt="Current lesson image" />
+                                                <span class="image-thumb-remove">
+                                                    <input type="checkbox" name="RemoveImageUrls" value="@imageUrl" /> Remove
+                                                </span>
+                                            </label>
+                                        }
+                                    </div>
                                 </div>
                             }
 
                             <div class="mb-3" id="imageSection@(sfx)">
-                                <label class="upload-label">Replace Image</label>
+                                <label class="upload-label">Add Images</label>
                                 <label class="upload-dropzone" id="dropzoneImageLabel@(sfx)">
                                     <span class="upload-dropzone-icon">⬆</span>
-                                    <span id="dropzoneImageText@(sfx)">Click to browse or drop image here</span>
-                                    <small>Leave empty to keep the current image</small>
-                                    <input id="UploadFileImage@(sfx)" name="UploadFile" type="file" accept="image/*" hidden
-                                           onchange="updateDropzoneText(this, 'dropzoneImageText@(sfx)')" />
+                                    <span id="dropzoneImageText@(sfx)">Click to browse or drop images here</span>
+                                    <small>Several images allowed · added to the current ones</small>
+                                    <input id="UploadFileImage@(sfx)" name="UploadImages" type="file" accept="image/*" multiple hidden />
                                 </label>
+                                <div id="imagePreview@(sfx)" class="image-preview-grid"></div>
                             </div>
 
                             @if (lesson.LessonType == "PDF" && !string.IsNullOrWhiteSpace(lesson.ExistingDetailUrl))
@@ -560,6 +588,60 @@ else
             titleInput.value = name;
         }
 
+        function wireImagePicker(inputId, previewId, textId) {
+            const input = document.getElementById(inputId);
+            const preview = document.getElementById(previewId);
+            const text = document.getElementById(textId);
+            if (!input || !preview) return;
+
+            const defaultText = text ? text.textContent : "";
+            let files = [];
+
+            function sync() {
+                const dt = new DataTransfer();
+                files.forEach(f => dt.items.add(f));
+                input.files = dt.files;
+
+                preview.innerHTML = "";
+                files.forEach((file, index) => {
+                    const item = document.createElement("div");
+                    item.className = "image-thumb";
+
+                    const img = document.createElement("img");
+                    img.src = URL.createObjectURL(file);
+                    img.alt = file.name;
+
+                    const remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.className = "image-thumb-x";
+                    remove.textContent = "\u2715";
+                    remove.title = "Remove";
+                    remove.addEventListener("click", () => {
+                        files.splice(index, 1);
+                        sync();
+                    });
+
+                    item.appendChild(img);
+                    item.appendChild(remove);
+                    preview.appendChild(item);
+                });
+
+                if (text) {
+                    text.textContent = files.length === 0
+                        ? defaultText
+                        : files.length + (files.length === 1 ? " image" : " images") + " selected - click to add more";
+                }
+            }
+
+            input.addEventListener("change", () => {
+                Array.from(input.files).forEach(f => {
+                    const duplicate = files.some(x => x.name === f.name && x.size === f.size);
+                    if (!duplicate) files.push(f);
+                });
+                sync();
+            });
+        }
+
         function wireDropdownAddNew(selectId, textId, hiddenId) {
             const select = document.getElementById(selectId);
             const text = document.getElementById(textId);
@@ -595,6 +677,8 @@ else
                 "generationSelect" + sfx, "generationNewInput" + sfx, "generationHidden" + sfx);
             const refreshType = wireDropdownAddNew(
                 "typeSelect" + sfx, "typeNewInput" + sfx, "typeHidden" + sfx);
+
+            wireImagePicker("UploadFileImage" + sfx, "imagePreview" + sfx, "dropzoneImageText" + sfx);
 
             refreshFns[sfx] = function () {
                 refreshGeneration();

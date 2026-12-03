@@ -232,24 +232,45 @@ namespace EduNestAdmin.Controllers
                 }
             }
 
-            bool isFileType =
-                model.LessonType == "Image" ||
-                model.LessonType == "PDF";
+            bool isImage = model.LessonType == "Image";
+            bool isPdf = model.LessonType == "PDF";
 
+            // Only a PDF keeps a single existing file; images are a list (below).
             bool canKeepExistingFile =
+                isPdf &&
                 existing != null &&
-                existing.LessonType == model.LessonType &&
+                existing.LessonType == "PDF" &&
                 !string.IsNullOrWhiteSpace(existing.ExistingDetailUrl);
 
             model.ExistingDetailUrl =
                 canKeepExistingFile ? existing!.ExistingDetailUrl : "";
 
-            // NEW: carry over the previous file size when keeping the
-            // existing file (so "18.4 MB" doesn't disappear on edit).
+            // Carry over the previous file size when keeping the existing PDF.
             if (canKeepExistingFile)
             {
                 model.FileSizeBytes = existing!.FileSizeBytes;
             }
+
+            // ---- Images (several per lesson) ----
+
+            // Used to re-render the thumbnails if validation fails.
+            model.ExistingImageUrls = existing?.ExistingImageUrls ?? new List<string>();
+
+            // Images already saved on this lesson, minus the ones the admin removed.
+            var keptImageUrls = new List<string>();
+
+            if (isImage && existing != null && existing.LessonType == "Image")
+            {
+                var removed = new HashSet<string>(model.RemoveImageUrls ?? new List<string>());
+
+                keptImageUrls = existing.ExistingImageUrls
+                    .Where(u => !removed.Contains(u))
+                    .ToList();
+            }
+
+            var newImages = (model.UploadImages ?? new List<IFormFile>())
+                .Where(f => f != null && f.Length > 0)
+                .ToList();
 
 
             // -----------------------------------------------------
@@ -290,13 +311,30 @@ namespace EduNestAdmin.Controllers
                     "Please enter lesson text.");
             }
 
-            if (isFileType &&
+            if (isPdf &&
                 model.UploadFile == null &&
                 !canKeepExistingFile)
             {
                 ModelState.AddModelError(
                     nameof(model.UploadFile),
-                    $"Please upload a {model.LessonType} file.");
+                    "Please upload a PDF file.");
+            }
+
+            if (isImage &&
+                keptImageUrls.Count == 0 &&
+                newImages.Count == 0)
+            {
+                ModelState.AddModelError(
+                    nameof(model.UploadImages),
+                    "Please upload at least one image.");
+            }
+
+            if (isImage &&
+                newImages.Any(f => !f.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
+            {
+                ModelState.AddModelError(
+                    nameof(model.UploadImages),
+                    "Only image files are allowed.");
             }
 
             if (model.LessonType == "PDF" &&
@@ -325,7 +363,7 @@ namespace EduNestAdmin.Controllers
             {
                 finalDetail = model.DetailText ?? "";
             }
-            else if (isFileType)
+            else if (isPdf)
             {
                 if (model.UploadFile != null)
                 {
@@ -335,8 +373,7 @@ namespace EduNestAdmin.Controllers
                             model.UploadFile,
                             model.LessonType);
 
-                        // NEW: capture the real file size of the
-                        // upload just made.
+                        // Capture the real file size of the upload just made.
                         model.FileSizeBytes = model.UploadFile.Length;
                     }
                     catch (Exception ex)
@@ -352,6 +389,50 @@ namespace EduNestAdmin.Controllers
                 {
                     finalDetail = model.ExistingDetailUrl ?? "";
                 }
+            }
+            else if (isImage)
+            {
+                var finalImageUrls = new List<string>(keptImageUrls);
+
+                try
+                {
+                    foreach (var image in newImages)
+                    {
+                        var url = await UploadToCloudinary(image, "Image");
+
+                        if (!string.IsNullOrWhiteSpace(url))
+                        {
+                            finalImageUrls.Add(url);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ModelState.AddModelError(
+                        string.Empty,
+                        "Upload failed: " + ex.Message);
+
+                    return View(viewName, model);
+                }
+
+                model.ExistingImageUrls = finalImageUrls;
+
+                if (newImages.Count > 0)
+                {
+                    long keptSize = keptImageUrls.Count > 0
+                        ? (existing?.FileSizeBytes ?? 0)
+                        : 0;
+
+                    model.FileSizeBytes = keptSize + newImages.Sum(f => f.Length);
+                }
+                else
+                {
+                    model.FileSizeBytes = existing?.FileSizeBytes;
+                }
+
+                // "Detail" keeps the first image so anything that still
+                // reads the old single-URL field keeps working.
+                finalDetail = finalImageUrls.FirstOrDefault() ?? "";
             }
 
             model.DetailText = finalDetail;

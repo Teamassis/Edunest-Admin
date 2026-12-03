@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using System.ComponentModel.DataAnnotations;
 
 namespace EduNestAdmin.Models
@@ -42,6 +43,18 @@ namespace EduNestAdmin.Models
 
         /// <summary>When the lesson/document was first created (read back from Firestore).</summary>
         public DateTime? CreatedAt { get; set; }
+
+        // ---------- Multiple images ----------
+
+        /// <summary>Image URLs already saved on this lesson (read from Firestore, never posted).</summary>
+        [BindNever]
+        public List<string> ExistingImageUrls { get; set; } = new();
+
+        /// <summary>New image files chosen in the form (several allowed).</summary>
+        public List<IFormFile>? UploadImages { get; set; }
+
+        /// <summary>Existing image URLs the admin ticked "Remove" for while editing.</summary>
+        public List<string>? RemoveImageUrls { get; set; }
 
         /// <summary>Human-readable size, e.g. "18.4 MB". Empty string if unknown.</summary>
         public string FileSizeLabel =>

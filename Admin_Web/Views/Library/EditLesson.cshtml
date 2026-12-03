@@ -158,37 +158,45 @@
             <span asp-validation-for="DetailText" class="text-danger"></span>
         </div>
 
-        <!-- Current Image preview -->
-        @if (Model.LessonType == "Image" && !string.IsNullOrWhiteSpace(Model.ExistingDetailUrl))
+        <!-- Current images (tick "Remove" to delete one) -->
+        @if (Model.ExistingImageUrls.Count > 0)
         {
-            <div id="currentImage" class="form-current-preview">
-                <img src="@Model.ExistingDetailUrl"
-                     alt="Current lesson image"
-                     style="width:64px;height:64px;object-fit:cover;border-radius:8px;" />
-                <div>
-                    <div class="upload-label mb-1">Current Image</div>
-                    <small class="text-muted">Upload a new file below to replace it.</small>
+            <div id="currentImage" class="mb-3">
+                <label class="upload-label">Current Images - tick "Remove" to delete one</label>
+
+                <div class="image-preview-grid">
+                    @foreach (var imageUrl in Model.ExistingImageUrls)
+                    {
+                        <label class="image-thumb">
+                            <img src="@imageUrl" alt="Current lesson image" />
+                            <span class="image-thumb-remove">
+                                <input type="checkbox" name="RemoveImageUrls" value="@imageUrl" /> Remove
+                            </span>
+                        </label>
+                    }
                 </div>
             </div>
         }
 
-        <!-- Replace Image (dropzone) -->
+        <!-- Add more images (dropzone) -->
         <div class="mb-3" id="imageSection">
-            <label class="upload-label">Replace Image</label>
+            <label class="upload-label">Add Images</label>
 
             <label class="upload-dropzone" id="dropzoneImageLabel">
                 <span class="upload-dropzone-icon">⬆</span>
-                <span id="dropzoneImageText">Click to browse or drop image here</span>
-                <small>Leave empty to keep the current image</small>
+                <span id="dropzoneImageText">Click to browse or drop images here</span>
+                <small>You can select several images · they are added to the current ones</small>
                 <input id="UploadFileImage"
-                       name="UploadFile"
+                       name="UploadImages"
                        type="file"
                        accept="image/*"
-                       hidden
-                       onchange="updateDropzoneText(this, 'dropzoneImageText')" />
+                       multiple
+                       hidden />
             </label>
 
-            <span asp-validation-for="UploadFile" class="text-danger"></span>
+            <div id="imagePreview" class="image-preview-grid"></div>
+
+            <span asp-validation-for="UploadImages" class="text-danger"></span>
         </div>
 
         <!-- Current PDF -->
@@ -261,6 +269,60 @@
             el.dataset.default = el.textContent;
         });
 
+        function wireImagePicker(inputId, previewId, textId) {
+            const input = document.getElementById(inputId);
+            const preview = document.getElementById(previewId);
+            const text = document.getElementById(textId);
+            if (!input || !preview) return;
+
+            const defaultText = text ? text.textContent : "";
+            let files = [];
+
+            function sync() {
+                const dt = new DataTransfer();
+                files.forEach(f => dt.items.add(f));
+                input.files = dt.files;
+
+                preview.innerHTML = "";
+                files.forEach((file, index) => {
+                    const item = document.createElement("div");
+                    item.className = "image-thumb";
+
+                    const img = document.createElement("img");
+                    img.src = URL.createObjectURL(file);
+                    img.alt = file.name;
+
+                    const remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.className = "image-thumb-x";
+                    remove.textContent = "\u2715";
+                    remove.title = "Remove";
+                    remove.addEventListener("click", () => {
+                        files.splice(index, 1);
+                        sync();
+                    });
+
+                    item.appendChild(img);
+                    item.appendChild(remove);
+                    preview.appendChild(item);
+                });
+
+                if (text) {
+                    text.textContent = files.length === 0
+                        ? defaultText
+                        : files.length + (files.length === 1 ? " image" : " images") + " selected - click to add more";
+                }
+            }
+
+            input.addEventListener("change", () => {
+                Array.from(input.files).forEach(f => {
+                    const duplicate = files.some(x => x.name === f.name && x.size === f.size);
+                    if (!duplicate) files.push(f);
+                });
+                sync();
+            });
+        }
+
         function wireDropdownAddNew(selectId, textId, hiddenId) {
 
             const select = document.getElementById(selectId);
@@ -319,6 +381,8 @@
         document
             .getElementById("lessonType")
             .addEventListener("change", updateLessonTypeUI);
+
+        wireImagePicker("UploadFileImage", "imagePreview", "dropzoneImageText");
 
         updateLessonTypeUI();
 
