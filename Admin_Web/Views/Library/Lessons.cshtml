@@ -118,20 +118,20 @@ else
             var (bg, fg, icon) = FormatStyle(lesson.LessonType ?? "");
 
             var displayTitle = !string.IsNullOrWhiteSpace(lesson.Title)
-                ? lesson.Title
-                : (lesson.Type ?? "Untitled");
+            ? lesson.Title
+            : (lesson.Type ?? "Untitled");
 
             var metaLine = string.IsNullOrWhiteSpace(lesson.FileSizeLabel)
-                ? (lesson.Type ?? "").ToUpper()
-                : $"{(lesson.Type ?? "").ToUpper()} • {lesson.FileSizeLabel}";
+            ? (lesson.Type ?? "").ToUpper()
+            : $"{(lesson.Type ?? "").ToUpper()} • {lesson.FileSizeLabel}";
 
             var addedLabel = lesson.CreatedAt.HasValue
-                ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
-                : "-";
+            ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
+            : "-";
 
             var cardImages = lesson.LessonType == "Image"
-                ? GetCurrentImages(lesson)
-                : new List<string>();
+            ? GetCurrentImages(lesson)
+            : new List<string>();
 
             <div class="doc-card"
                  data-generation="@lesson.Generation"
@@ -667,6 +667,12 @@ else
                 });
                 sync();
             });
+
+            // Cancel / X / click outside: forget the images that were not saved
+            input.closest('.modal')?.addEventListener('hidden.bs.modal', () => {
+                files = [];
+                sync();
+            });
         }
 
         function wireDropdownAddNew(selectId, textId, hiddenId) {
@@ -729,6 +735,18 @@ else
 
             document.getElementById("lessonType" + sfx)?.addEventListener("change", updateLessonTypeUI);
             updateLessonTypeUI();
+
+            // Closing the modal puts every field back to its saved value
+            const typeSelect = document.getElementById("lessonType" + sfx);
+            typeSelect?.closest('.modal')?.addEventListener('hidden.bs.modal', () => {
+                const form = typeSelect.closest('form');
+                form.reset();
+                refreshFns[sfx]();
+                updateLessonTypeUI();
+
+                const pdfText = document.getElementById("dropzonePdfText" + sfx);
+                if (pdfText?.dataset.default) pdfText.textContent = pdfText.dataset.default;
+            });
         }
 
         function prepareSubmit(sfx) {

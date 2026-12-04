@@ -1403,3 +1403,56 @@ body {
     .btn-manage-save:hover {
         background: var(--accent-dark);
     }
+
+/* ---------- lesson images (card buttons + modal previews) ---------- */
+
+.doc-image-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.upload-modal-content .image-preview-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.upload-modal-content .image-thumb {
+    position: relative;
+    width: 160px;
+    max-width: 100%;
+    margin: 0;
+}
+
+    .upload-modal-content .image-thumb img {
+        display: block;
+        width: 100%;
+        height: 120px;
+        object-fit: contain;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+    }
+
+.upload-modal-content .image-thumb-remove {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+.upload-modal-content .image-thumb-x {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .6);
+    color: #fff;
+    cursor: pointer;
+}

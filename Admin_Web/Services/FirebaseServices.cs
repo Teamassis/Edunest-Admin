@@ -630,11 +630,32 @@ namespace EduNestAdmin.Services
                 }
 
 
+                // All images of an Image lesson.
+                if (data.TryGetValue("ImageUrls", out var imagesObj) &&
+                    imagesObj is IEnumerable<object> images)
+                {
+                    lesson.ExistingImageUrls = images
+                        .Select(x => x?.ToString() ?? "")
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .ToList();
+                }
+
+
                 result.Add(lesson);
             }
 
 
             return result;
+        }
+
+
+        // Non-image lessons get an empty list, which clears old images.
+        private static List<string> GetImageUrlsToSave(
+            LessonViewModel model)
+        {
+            return model.LessonType == "Image"
+                ? model.ExistingImageUrls
+                : new List<string>();
         }
 
 
@@ -692,6 +713,9 @@ namespace EduNestAdmin.Services
                     Timestamp.GetCurrentTimestamp()
                 }
             };
+
+            // Save every image, not only the first one in "Detail".
+            data["ImageUrls"] = GetImageUrlsToSave(model);
 
             // NEW: only write these when actually provided, so we
             // don't clutter Firestore with empty fields.
@@ -759,6 +783,9 @@ namespace EduNestAdmin.Services
                     Timestamp.GetCurrentTimestamp()
                 }
             };
+
+            // Save every image, not only the first one in "Detail".
+            data["ImageUrls"] = GetImageUrlsToSave(model);
 
             // NEW
             if (!string.IsNullOrWhiteSpace(model.Author))
