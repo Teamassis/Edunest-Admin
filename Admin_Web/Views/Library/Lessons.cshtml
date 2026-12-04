@@ -21,6 +21,30 @@
         "Image" => ("#f3e8ff", "#8b5cf6", "🖼️"),
         _ => ("#eafaf1", "#2e9e5b", "📝"),
     };
+
+    // Returns the images already saved on a lesson. Falls back to the old
+    // single-URL fields so lessons saved before multi-image support still show.
+    List<string> GetCurrentImages(EduNestAdmin.Models.LessonViewModel l)
+    {
+        var list = (l.ExistingImageUrls ?? new List<string>())
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct()
+            .ToList();
+
+        if (list.Count == 0)
+        {
+            var fallback = new[] { l.ExistingDetailUrl, l.DetailText }
+                .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u)
+                    && u.Trim().StartsWith("http", StringComparison.OrdinalIgnoreCase));
+
+            if (fallback != null)
+            {
+                list.Add(fallback.Trim());
+            }
+        }
+
+        return list;
+    }
 }
 
 <div class="page-header">
@@ -105,6 +129,10 @@ else
                 ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
                 : "-";
 
+            var cardImages = lesson.LessonType == "Image"
+                ? GetCurrentImages(lesson)
+                : new List<string>();
+
             <div class="doc-card"
                  data-generation="@lesson.Generation"
                  data-type="@lesson.Type"
@@ -139,23 +167,6 @@ else
                     <div class="doc-author">Author / Contributor: @lesson.Author</div>
                 }
 
-                @if (lesson.LessonType == "Image" && lesson.ExistingImageUrls.Count > 0)
-                {
-                    <div class="doc-thumbs">
-                        @foreach (var thumbUrl in lesson.ExistingImageUrls.Take(3))
-                        {
-                            <a href="@thumbUrl" target="_blank" rel="noopener">
-                                <img src="@thumbUrl" alt="@displayTitle" />
-                            </a>
-                        }
-
-                        @if (lesson.ExistingImageUrls.Count > 3)
-                        {
-                            <span class="doc-thumbs-more">+@(lesson.ExistingImageUrls.Count - 3)</span>
-                        }
-                    </div>
-                }
-
                 <div class="doc-footer">
                     <span class="doc-added">Added: @addedLabel</span>
 
@@ -164,6 +175,17 @@ else
                         <a href="@lesson.ExistingDetailUrl" target="_blank" rel="noopener" class="doc-read-btn">
                             Read PDF
                         </a>
+                    }
+                    else if (cardImages.Count > 0)
+                    {
+                        <span class="doc-image-links">
+                            @for (int i = 0; i < cardImages.Count; i++)
+                            {
+                                <a href="@cardImages[i]" target="_blank" rel="noopener" class="doc-read-btn">
+                                    @(cardImages.Count == 1 ? "View Image" : $"Image {i + 1}")
+                                </a>
+                            }
+                        </span>
                     }
                 </div>
             </div>
@@ -395,6 +417,11 @@ else
         bool generationIsKnown = string.IsNullOrWhiteSpace(currentGeneration) || existingGenerations.Contains(currentGeneration);
         bool typeIsKnown = existingTypes.Contains(currentType);
 
+        // Images already saved on this lesson (with fallback for old data).
+        var currentImages = lesson.LessonType == "Image"
+            ? GetCurrentImages(lesson)
+            : new List<string>();
+
         <div class="modal fade" id="editLessonModal@(sfx)" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered modal-lg">
                 <div class="modal-content upload-modal-content">
@@ -493,12 +520,12 @@ else
                                 <textarea name="DetailText" class="form-control" rows="6">@lesson.DetailText</textarea>
                             </div>
 
-                            @if (lesson.ExistingImageUrls.Count > 0)
+                            @if (currentImages.Count > 0)
                             {
                                 <div id="currentImage@(sfx)" class="mb-3">
                                     <label class="upload-label">Current Images - tick "Remove" to delete one</label>
                                     <div class="image-preview-grid">
-                                        @foreach (var imageUrl in lesson.ExistingImageUrls)
+                                        @foreach (var imageUrl in currentImages)
                                         {
                                             <label class="image-thumb">
                                                 <img src="@imageUrl" alt="Current lesson image" />
@@ -720,7 +747,6 @@ else
 
         // ============================================================
         // Department tabs / generation tabs / search / type filter
-        // (unchanged from before)
         // ============================================================
         (function () {
             const genTabs = document.querySelectorAll('#genTabs .gen-tab');

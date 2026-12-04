@@ -129,8 +129,9 @@ namespace EduNestAdmin.Controllers
             }
 
             var lessons = await _firebase.GetLessons(subjectId);
+            EnsureImageUrls(lessons);
 
-            // NEW: needed so the Lessons view can render the
+            // Needed so the Lessons view can render the
             // department tabs across ALL subjects, not just this one.
             var allLibraries = await _firebase.GetLibraries();
 
@@ -169,6 +170,7 @@ namespace EduNestAdmin.Controllers
             ViewBag.CategoryName = subject.Category;
 
             var lessons = await _firebase.GetLessons(subjectId);
+            EnsureImageUrls(lessons);
 
             PopulateExistingLists(lessons);
 
@@ -213,6 +215,7 @@ namespace EduNestAdmin.Controllers
             ViewBag.CategoryName = subject.Category;
 
             var lessons = await _firebase.GetLessons(subjectId);
+            EnsureImageUrls(lessons);
 
             PopulateExistingLists(lessons);
 
@@ -526,6 +529,45 @@ namespace EduNestAdmin.Controllers
         // =========================================================
         // HELPERS
         // =========================================================
+
+        // Image lessons saved before multi-image support (or saved by another
+        // app) only have a single URL, which may live in ExistingDetailUrl OR
+        // in DetailText (the Firestore "Detail" field). Treat it as the first
+        // image so it still shows up (and can be kept or removed) on edit.
+        private static void EnsureImageUrls(IEnumerable<LessonViewModel> lessons)
+        {
+            foreach (var lesson in lessons)
+            {
+                if (lesson.LessonType != "Image")
+                {
+                    continue;
+                }
+
+                lesson.ExistingImageUrls ??= new List<string>();
+
+                // Drop blank entries and duplicates that may come from Firestore.
+                lesson.ExistingImageUrls = lesson.ExistingImageUrls
+                    .Where(u => !string.IsNullOrWhiteSpace(u))
+                    .Select(u => u.Trim())
+                    .Distinct()
+                    .ToList();
+
+                if (lesson.ExistingImageUrls.Count > 0)
+                {
+                    continue;
+                }
+
+                var fallback = new[] { lesson.ExistingDetailUrl, lesson.DetailText }
+                    .FirstOrDefault(u =>
+                        !string.IsNullOrWhiteSpace(u) &&
+                        u!.Trim().StartsWith("http", StringComparison.OrdinalIgnoreCase));
+
+                if (fallback != null)
+                {
+                    lesson.ExistingImageUrls.Add(fallback.Trim());
+                }
+            }
+        }
 
         private void PopulateExistingLists(List<LessonViewModel> lessons)
         {
