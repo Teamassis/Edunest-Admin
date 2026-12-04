@@ -239,6 +239,20 @@ namespace EduNestAdmin.Services
         // FAQ  (NEW)
         // =========================================================
 
+        private static string GetFaqText(
+            Dictionary<string, object> data,
+            string camelCaseField,
+            string pascalCaseField)
+        {
+            if (data.TryGetValue(camelCaseField, out var value) ||
+                data.TryGetValue(pascalCaseField, out value))
+            {
+                return value?.ToString() ?? "";
+            }
+
+            return "";
+        }
+
         public async Task<List<FaqItem>> GetFaqs()
         {
             QuerySnapshot snapshot =
@@ -260,16 +274,8 @@ namespace EduNestAdmin.Services
                 result.Add(new FaqItem
                 {
                     Id = document.Id,
-
-                    Question =
-                        data.TryGetValue("Question", out var qObj)
-                            ? qObj?.ToString() ?? ""
-                            : "",
-
-                    Answer =
-                        data.TryGetValue("Answer", out var aObj)
-                            ? aObj?.ToString() ?? ""
-                            : "",
+                    question = GetFaqText(data, "question", "Question"),
+                    answer = GetFaqText(data, "answer", "Answer"),
 
                     CreatedAt =
                         data.TryGetValue("createdAt", out var cObj) &&
@@ -293,8 +299,8 @@ namespace EduNestAdmin.Services
                     .Collection("faqs")
                     .AddAsync(new Dictionary<string, object>
                     {
-                        { "Question", model.Question.Trim() },
-                        { "Answer", model.Answer.Trim() },
+                        { "question", model.question.Trim() },
+                        { "answer", model.answer.Trim() },
                         { "createdAt", Timestamp.GetCurrentTimestamp() }
                     });
 

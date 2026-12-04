@@ -244,13 +244,13 @@
         }
         @foreach (var f in Model.Faqs)
         {
-            <div class="fq-item" data-search="@((f.Question + " " + f.Answer).ToLower())">
+            <div class="fq-item" data-search="@((f.question + " " + f.answer).ToLower())">
                 <button type="button" class="fq-q">
-                    <span>@i. @f.Question</span>
+                    <span>@i. @f.question</span>
                     <span class="fq-arrow">▾</span>
                 </button>
                 <div class="fq-a">
-                    <div>@f.Answer</div>
+                    <div>@f.answer</div>
                     <form asp-action="Delete" method="post"
                           onsubmit="return confirm('Delete this FAQ?');">
                         <input type="hidden" name="id" value="@f.Id" />

@@ -3,8 +3,8 @@
     public class FaqItem
     {
         public string Id { get; set; } = "";
-        public string Question { get; set; } = "";
-        public string Answer { get; set; } = "";
+        public string question { get; set; } = "";
+        public string answer { get; set; } = "";
         public DateTime CreatedAt { get; set; }
     }
 
