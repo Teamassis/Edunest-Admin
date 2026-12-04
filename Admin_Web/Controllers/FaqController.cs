@@ -61,8 +61,8 @@ namespace EduNestAdmin.Controllers
 
             await _firebaseService.CreateFaq(new FaqItem
             {
-                Question = question,
-                Answer = answer
+                question = question,
+                answer = answer
             });
 
             TempData["FaqSuccess"] = "FAQ added.";
