@@ -49,6 +49,18 @@
                 <span class="sidebar-icon">▤</span>
                 <span>Library</span>
             </a>
+            <a asp-controller="Todo"
+               asp-action="Index"
+               class="sidebar-link @Active("Todo")">
+                <span class="sidebar-icon">✉</span>
+                <span>To Do List</span>
+            </a>
+            <a asp-controller="Chat"
+               asp-action="Index"
+               class="sidebar-link @Active("Chat")">
+                <span class="sidebar-icon">✉</span>
+                <span>Chat Management</span>
+            </a>
 
             <a asp-controller="Reports"
                asp-action="Index"
