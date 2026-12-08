@@ -7,14 +7,27 @@ namespace EduNestAdmin.Controllers
     public class TodoController : Controller
     {
         private readonly FirebaseService _firebaseService;
+
         public TodoController(FirebaseService firebaseService)
         {
             _firebaseService = firebaseService;
         }
-        public IActionResult Index()
+
+        public async Task<IActionResult> Index()
         {
-            var model = new TodoViewModel();
-            return View(model);
+            try
+            {
+                var model = await _firebaseService.GetTodoDashboardData();
+                return View(model);
+            }
+            catch (Exception ex)
+            {
+                var fallback = new TodoViewModel
+                {
+                    LoadError = $"Unable to load To-Do List telemetry from Firestore: {ex.Message}"
+                };
+                return View(fallback);
+            }
         }
     }
 }

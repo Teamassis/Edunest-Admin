@@ -5,6 +5,8 @@
         public string Uid { get; set; } = "";
         public string Name { get; set; } = "";
         public string Email { get; set; } = "";
+        public string Department { get; set; } = "";
+        public string ProfileImageUrl { get; set; } = "";
         public int FollowersCount { get; set; }
 
         public string Initials =>
