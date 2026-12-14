@@ -1,4 +1,4 @@
-﻿using EduNestAdmin.Models;
+using EduNestAdmin.Models;
 using Google.Apis.Auth.OAuth2;
 using Google.Cloud.Firestore;
 
@@ -54,6 +54,14 @@ namespace EduNestAdmin.Services
                 "GOOGLE_APPLICATION_CREDENTIALS",
                 fullCredentialPath);
 
+            if (FirebaseAdmin.FirebaseApp.DefaultInstance == null)
+            {
+                FirebaseAdmin.FirebaseApp.Create(new FirebaseAdmin.AppOptions
+                {
+                    Credential = GoogleCredential.GetApplicationDefault(),
+                    ProjectId = projectId
+                });
+            }
 
             _firestore =
                 new FirestoreDbBuilder
