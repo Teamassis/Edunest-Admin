@@ -20,7 +20,7 @@ namespace EduNestAdmin.Models
         public const string StatusDismissed = "dismissed";
         public const string StatusResolved = "resolved";
 
-        public const string AccountNormal = "normal";
+        public const string AccountActive = "active";
         public const string AccountWarning = "warning";
         public const string AccountDisabled = "disabled";
         public const string AccountDeleted = "deleted";
@@ -48,7 +48,7 @@ namespace EduNestAdmin.Models
 
         public static readonly HashSet<string> AllowedAccountStatuses = new(StringComparer.OrdinalIgnoreCase)
         {
-            AccountNormal,
+            AccountActive,
             AccountWarning,
             AccountDisabled
         };

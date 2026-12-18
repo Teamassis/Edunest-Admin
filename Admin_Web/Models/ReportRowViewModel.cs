@@ -13,8 +13,8 @@ namespace EduNestAdmin.Models
         // The account (uid) this report ultimately points to, if resolvable
         public string? AccountUid { get; set; }
 
-        // Current accountStatus of that user: "normal", "warning", "disabled", or "deleted"
-        public string AccountStatus { get; set; } = ModerationConstants.AccountNormal;
+        // Current accountStatus of that user: "active", "warning", "disabled", or "deleted"
+        public string AccountStatus { get; set; } = ModerationConstants.AccountActive;
     }
 
     public class ReportedContentPreview
@@ -61,7 +61,7 @@ namespace EduNestAdmin.Models
         public string? AccountUid { get; set; }
         public string AccountName { get; set; } = string.Empty;
         public string AccountEmail { get; set; } = string.Empty;
-        public string AccountStatus { get; set; } = ModerationConstants.AccountNormal;
+        public string AccountStatus { get; set; } = ModerationConstants.AccountActive;
         public ReportedContentPreview Content { get; set; } = new();
         public List<ReasonBreakdownItem> ReasonBreakdown { get; set; } = new();
         public List<ReportSubmissionItem> Reports { get; set; } = new();
@@ -86,7 +86,7 @@ namespace EduNestAdmin.Models
         public string Uid { get; set; } = string.Empty;
         public string UserName { get; set; } = string.Empty;
         public string UserEmail { get; set; } = string.Empty;
-        public string AccountStatus { get; set; } = ModerationConstants.AccountNormal;
+        public string AccountStatus { get; set; } = ModerationConstants.AccountActive;
         public int TotalReportsInYear { get; set; }
         public int PostReportsCount { get; set; }
         public int CommentReportsCount { get; set; }

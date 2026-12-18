@@ -115,7 +115,7 @@ namespace EduNestAdmin.Controllers
                         c.AccountEmail = userDoc.TryGetValue("email", out string e) ? e : string.Empty;
                         c.AccountStatus = userDoc.TryGetValue("accountStatus", out string s) && !string.IsNullOrEmpty(s)
                             ? ModerationConstants.Normalize(s)
-                            : ModerationConstants.AccountNormal;
+                            : ModerationConstants.AccountActive;
                     }
                 }
             }
@@ -280,7 +280,7 @@ namespace EduNestAdmin.Controllers
             return RedirectToAction(nameof(Index), new { tab = "reports", status = statusFilter ?? "all", caseKey });
         }
 
-        // Admin កំណត់ Disable / Warning / Normal
+        // Admin កំណត់ Disable / Warning / Active
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateAccountStatus(
@@ -305,7 +305,9 @@ namespace EduNestAdmin.Controllers
                 reportId: reportId,
                 resolveRelatedReports: true);
 
-            TempData["SuccessMessage"] = $"Account {uid} status set to '{normalizedStatus}'.";
+            TempData["SuccessMessage"] = normalizedStatus == ModerationConstants.AccountWarning
+                ? $"Warning notification sent to account {uid}."
+                : $"Account {uid} status set to '{normalizedStatus}'.";
             return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", caseKey });
         }
 

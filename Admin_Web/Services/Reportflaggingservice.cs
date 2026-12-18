@@ -315,7 +315,7 @@ namespace EduNestAdmin.Services
                 {
                     string currentStatus = userDoc.TryGetValue("accountStatus", out string s)
                         ? ModerationConstants.Normalize(s)
-                        : ModerationConstants.AccountNormal;
+                        : ModerationConstants.AccountActive;
 
                     if (currentStatus != ModerationConstants.AccountDisabled)
                     {
@@ -621,7 +621,7 @@ namespace EduNestAdmin.Services
             // Read latest user profile metadata snapshot if available
             string userName = string.Empty;
             string userEmail = string.Empty;
-            string accountStatus = ModerationConstants.AccountNormal;
+            string accountStatus = ModerationConstants.AccountActive;
 
             DocumentSnapshot? userSnap = null;
             if (userCache != null && userCache.TryGetValue(uid, out var cachedUser))
@@ -643,7 +643,7 @@ namespace EduNestAdmin.Services
                 userEmail = userSnap.TryGetValue("email", out string e) ? e : string.Empty;
                 accountStatus = userSnap.TryGetValue("accountStatus", out string st)
                     ? ModerationConstants.Normalize(st)
-                    : ModerationConstants.AccountNormal;
+                    : ModerationConstants.AccountActive;
             }
             else
             {
@@ -896,7 +896,7 @@ namespace EduNestAdmin.Services
                 string userEmail = doc.TryGetValue("userEmail", out string storedEmail) ? storedEmail : string.Empty;
                 string accountStatus = doc.TryGetValue("accountStatus", out string storedStatus)
                     ? ModerationConstants.Normalize(storedStatus)
-                    : ModerationConstants.AccountNormal;
+                    : ModerationConstants.AccountActive;
 
                 if (cachedUsers.TryGetValue(uid, out var userSnap))
                 {
@@ -913,7 +913,7 @@ namespace EduNestAdmin.Services
 
                         accountStatus = userSnap.TryGetValue("accountStatus", out string liveStatus)
                             ? ModerationConstants.Normalize(liveStatus)
-                            : ModerationConstants.AccountNormal;
+                            : ModerationConstants.AccountActive;
                     }
                 }
 
@@ -985,7 +985,7 @@ namespace EduNestAdmin.Services
         }
 
         /// <summary>
-        /// Admin កំណត់ស្ថានភាព Account៖ "disabled", "warning", ឬ "normal"
+        /// Admin កំណត់ស្ថានភាព Account៖ "disabled", "warning" (ផ្ញើ Notification ប៉ុណ្ណោះ), ឬ "active"
         /// </summary>
         public async Task SetAccountStatusAsync(
             string uid,
@@ -1003,32 +1003,41 @@ namespace EduNestAdmin.Services
 
             DocumentReference userRef = _firestore.Collection(UsersCollection).Document(uid);
             DocumentSnapshot snap = await userRef.GetSnapshotAsync();
-            if (snap.Exists)
-            {
-                await userRef.UpdateAsync("accountStatus", normalizedStatus);
-            }
 
-            await SyncReportedUserAccountStatusAsync(uid, normalizedStatus);
+            if (normalizedStatus != ModerationConstants.AccountWarning)
+            {
+                if (snap.Exists)
+                {
+                    await userRef.UpdateAsync("accountStatus", normalizedStatus);
+                }
+
+                await SyncReportedUserAccountStatusAsync(uid, normalizedStatus);
+            }
 
             if (sendNotification && snap.Exists)
             {
-                if (normalizedStatus == ModerationConstants.AccountNormal)
+                if (normalizedStatus == ModerationConstants.AccountActive)
                 {
                     await SendUserNotificationAsync(
                         uid,
                         "Account Restored",
-                        "Your account has been reviewed by an admin and restored to normal.",
-                        "account_normal",
+                        "Your account has been reviewed by an admin and restored to active.",
+                        "account_active",
                         uid);
                 }
                 else if (normalizedStatus == ModerationConstants.AccountWarning)
                 {
+                    var (warnTitle, warnMessage, warnType, warnTargetId, warnPostId, warnCommentId) =
+                        await BuildWarningNotificationDetailsAsync(uid, reportId);
+
                     await SendUserNotificationAsync(
-                        uid,
-                        "Account Warning",
-                        "Your account received a warning from the admin due to reported activity.",
-                        "account_warning",
-                        uid);
+                        uid: uid,
+                        title: warnTitle,
+                        message: warnMessage,
+                        type: warnType,
+                        targetId: warnTargetId,
+                        postId: warnPostId,
+                        commentId: warnCommentId);
                 }
                 else if (normalizedStatus == ModerationConstants.AccountDisabled)
                 {
@@ -1308,18 +1317,157 @@ namespace EduNestAdmin.Services
             }
         }
 
-        private async Task SendUserNotificationAsync(string uid, string title, string message, string type, string targetId)
+        private async Task<(string Title, string Message, string Type, string TargetId, string? PostId, string? CommentId)>
+            BuildWarningNotificationDetailsAsync(string uid, string? reportId)
         {
-            await _firestore.Collection(NotificationsCollection).AddAsync(new Dictionary<string, object>
+            string targetType = ModerationConstants.TargetAccount;
+            string targetId = uid;
+            string? parentPostId = null;
+            string reason = string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(reportId))
             {
+                DocumentSnapshot reportSnap = await _firestore
+                    .Collection(ReportsCollection)
+                    .Document(reportId)
+                    .GetSnapshotAsync();
+
+                if (reportSnap.Exists)
+                {
+                    if (reportSnap.TryGetValue("targetType", out string rawType) && !string.IsNullOrWhiteSpace(rawType))
+                        targetType = ModerationConstants.Normalize(rawType);
+
+                    if (reportSnap.TryGetValue("targetId", out string rawTargetId) && !string.IsNullOrWhiteSpace(rawTargetId))
+                        targetId = rawTargetId.Trim();
+
+                    if (reportSnap.TryGetValue("parentPostId", out string rawParentPostId) && !string.IsNullOrWhiteSpace(rawParentPostId))
+                        parentPostId = rawParentPostId.Trim();
+
+                    if (reportSnap.TryGetValue("reason", out string rawReason) && !string.IsNullOrWhiteSpace(rawReason))
+                        reason = rawReason.Trim();
+                }
+            }
+
+            string reasonSuffix = string.IsNullOrWhiteSpace(reason) ? string.Empty : $" (Reason: {reason})";
+
+            if (targetType == ModerationConstants.TargetComment)
+            {
+                string commentText = string.Empty;
+                DocumentSnapshot? commentDoc = null;
+
+                if (!string.IsNullOrEmpty(parentPostId))
+                {
+                    var snap = await _firestore.Collection(PostsCollection)
+                        .Document(parentPostId)
+                        .Collection("comments")
+                        .Document(targetId)
+                        .GetSnapshotAsync();
+                    if (snap.Exists)
+                        commentDoc = snap;
+                }
+
+                if (commentDoc == null)
+                {
+                    var rootSnap = await _firestore.Collection("comments").Document(targetId).GetSnapshotAsync();
+                    if (rootSnap.Exists)
+                        commentDoc = rootSnap;
+                }
+
+                if (commentDoc == null)
+                {
+                    var cache = await GetOrLoadCommentGroupCacheAsync();
+                    cache.TryGetValue(targetId, out commentDoc);
+                }
+
+                if (commentDoc != null && commentDoc.Exists)
+                {
+                    commentText = ExtractStringField(commentDoc, "text", "comment", "content", "message", "body", "caption", "description");
+                    var parentPostRef = commentDoc.Reference.Parent?.Parent;
+                    if (string.IsNullOrEmpty(parentPostId) &&
+                        parentPostRef != null &&
+                        parentPostRef.Parent.Id == PostsCollection)
+                    {
+                        parentPostId = parentPostRef.Id;
+                    }
+                }
+
+                string snippet = TruncateSnippet(commentText, 80);
+                string message = string.IsNullOrEmpty(snippet)
+                    ? $"Your comment received a warning from the admin due to a report{reasonSuffix}."
+                    : $"Your comment (\"{snippet}\") received a warning from the admin due to a report{reasonSuffix}.";
+
+                return ("Comment Warning", message, "comment_warning", targetId, parentPostId, targetId);
+            }
+
+            if (targetType == ModerationConstants.TargetPost)
+            {
+                string postSnippet = string.Empty;
+                DocumentSnapshot postDoc = await _firestore.Collection(PostsCollection).Document(targetId).GetSnapshotAsync();
+                if (postDoc.Exists)
+                {
+                    string rawText = ExtractStringField(postDoc, "title", "content", "text", "caption", "description", "body");
+                    postSnippet = TruncateSnippet(rawText, 80);
+                }
+
+                string message = string.IsNullOrEmpty(postSnippet)
+                    ? $"Your post received a warning from the admin due to a report{reasonSuffix}."
+                    : $"Your post (\"{postSnippet}\") received a warning from the admin due to a report{reasonSuffix}.";
+
+                return ("Post Warning", message, "post_warning", targetId, targetId, null);
+            }
+
+            string accountMessage = string.IsNullOrWhiteSpace(reason)
+                ? "Your account received a warning from the admin due to reported activity."
+                : $"Your account received a warning from the admin due to a report{reasonSuffix}.";
+
+            return ("Account Warning", accountMessage, "account_warning", uid, null, null);
+        }
+
+        private static string TruncateSnippet(string text, int maxLength)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return string.Empty;
+
+            string cleaned = text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return cleaned.Length <= maxLength ? cleaned : cleaned[..maxLength] + "...";
+        }
+
+        private async Task SendUserNotificationAsync(
+            string uid,
+            string title,
+            string message,
+            string type,
+            string targetId,
+            string? postId = null,
+            string? commentId = null)
+        {
+            DocumentReference docRef = _firestore.Collection(NotificationsCollection).Document();
+            var data = new Dictionary<string, object>
+            {
+                { "id", docRef.Id },
+                { "receiverId", uid },
+                { "senderId", "admin" },
                 { "userId", uid },
                 { "title", title },
                 { "message", message },
                 { "type", type },
                 { "targetId", targetId },
                 { "isRead", false },
+                { "senderProfileImageurl", string.Empty },
                 { "createdAt", Timestamp.GetCurrentTimestamp() }
-            });
+            };
+
+            if (!string.IsNullOrWhiteSpace(postId))
+            {
+                data["postId"] = postId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(commentId))
+            {
+                data["commentId"] = commentId;
+            }
+
+            await docRef.SetAsync(data);
         }
 
         public Task<string?> ResolveAccountUidAsync(ReportModel report) =>
@@ -1623,7 +1771,7 @@ namespace EduNestAdmin.Services
             string? authorUid = ExtractAuthorUid(commentDoc);
             string authorName = string.Empty;
             string authorEmail = string.Empty;
-            string authorStatus = ModerationConstants.AccountNormal;
+            string authorStatus = ModerationConstants.AccountActive;
 
             if (!string.IsNullOrEmpty(authorUid))
             {
@@ -1638,7 +1786,7 @@ namespace EduNestAdmin.Services
                     authorEmail = ExtractStringField(userSnap, "email");
                     authorStatus = userSnap.TryGetValue("accountStatus", out string s) && !string.IsNullOrEmpty(s)
                         ? ModerationConstants.Normalize(s)
-                        : ModerationConstants.AccountNormal;
+                        : ModerationConstants.AccountActive;
                 }
             }
 

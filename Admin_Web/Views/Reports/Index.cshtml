@@ -457,7 +457,7 @@
                             <input type="hidden" name="caseKey" class="js-case-key" />
                             <button type="submit" class="btn btn-outline-warning btn-sm w-100 text-start">
                                 <strong>Issue Account Warning</strong>
-                                <div class="small text-muted">Notify user &amp; set status to warning</div>
+                                <div class="small text-muted">Send warning notification to user</div>
                             </button>
                         </form>
 
@@ -475,11 +475,11 @@
 
                         <form method="post" asp-action="UpdateAccountStatus" asp-controller="Reports" class="mb-2">
                             <input type="hidden" name="uid" class="js-account-uid" />
-                            <input type="hidden" name="status" value="@ModerationConstants.AccountNormal" />
+                            <input type="hidden" name="status" value="@ModerationConstants.AccountActive" />
                             <input type="hidden" name="reportId" class="js-primary-report-id" />
                             <input type="hidden" name="caseKey" class="js-case-key" />
                             <button type="submit" class="btn btn-outline-success btn-sm w-100 text-start">
-                                <strong>Restore Account (Normal)</strong>
+                                <strong>Restore Account (Active)</strong>
                                 <div class="small text-muted">Clear restriction &amp; restore user</div>
                             </button>
                         </form>
@@ -607,7 +607,7 @@ else
                                             {
                                                 <form method="post" asp-action="UpdateAccountStatus" asp-controller="Reports">
                                                     <input type="hidden" name="uid" value="@acc.Uid" />
-                                                    <input type="hidden" name="status" value="@ModerationConstants.AccountNormal" />
+                                                    <input type="hidden" name="status" value="@ModerationConstants.AccountActive" />
                                                     <input type="hidden" name="returnTab" value="history" />
                                                     <button type="submit" class="btn btn-outline-success btn-sm">Restore</button>
                                                 </form>
@@ -760,7 +760,7 @@ else
                                 c.accountUid = data.authorUid;
                                 c.accountName = data.authorName || '';
                                 c.accountEmail = data.authorEmail || '';
-                                c.accountStatus = data.authorStatus || 'normal';
+                                c.accountStatus = data.authorStatus || 'active';
                             }
                             if (currentCaseKey === c.caseKey) {
                                 renderCaseDetail(c);
