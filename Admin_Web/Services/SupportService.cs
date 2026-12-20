@@ -124,27 +124,32 @@ namespace EduNestAdmin.Services
             }
             await ticketRef.UpdateAsync(updates);
 
-            var ticketData = ticket.ToDictionary();
-            var userId = ticketData.TryGetValue("userId", out var userIdValue)
-                ? userIdValue?.ToString()
-                : null;
-            if (!string.IsNullOrWhiteSpace(userId))
-            {
-                var notificationRef = _firestore.Collection("notifications").Document();
-                await notificationRef.SetAsync(new Dictionary<string, object>
-                {
-                    ["userId"] = userId,
-                    ["type"] = "support_reply",
-                    ["title"] = "Support Team Replied",
-                    ["body"] = "Our support team has replied to your support request.",
-                    ["ticketId"] = ticketId,
-                    ["isRead"] = false,
-                    ["createdAt"] = now
-                });
-            }
+           var ticketData = ticket.ToDictionary();
+var userId = ticketData.TryGetValue("userId", out var userIdValue)
+    ? userIdValue?.ToString()
+    : null;
+if (!string.IsNullOrWhiteSpace(userId))
+{
+    var notificationRef = _firestore.Collection("notifications").Document();
+    await notificationRef.SetAsync(new Dictionary<string, object>
+    {
+        ["id"] = notificationRef.Id,
+        ["receiverId"] = userId,          // must match the app's query
+        ["senderId"] = adminUid,
+        ["senderName"] = "EduNest Support",
+        ["type"] = "support_reply",
+        ["title"] = "Support Team Replied",
+        ["body"] = "Our support team has replied to your support request.",
+        ["message"] = "Our support team has replied to your support request.",
+        ["ticketId"] = ticketId,
+        ["postId"] = ticketId,
+        ["isRead"] = false,
+        ["createdAt"] = now
+    });
+}
 
-            await AddAuditAsync(adminUid, adminName, "support_reply", ticketId,
-                new { status, priority, assignedAdminId });
+await AddAuditAsync(adminUid, adminName, "support_reply", ticketId,
+    new { status, priority, assignedAdminId });
 
             return messageRef.Id;
         }

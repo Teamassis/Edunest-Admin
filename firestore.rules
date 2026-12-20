@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() &&
+        request.auth.token.role in ['admin', 'super_admin'];
+    }
+
+    function isActiveAdmin() {
+      return isAdmin() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isSuperAdmin() {
+      return isActiveAdmin() && request.auth.token.role == 'super_admin';
+    }
+
+    match /supportTickets/{ticketId} {
+      allow read: if isActiveAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if signedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.keys().hasOnly([
+          'ticketId', 'userId', 'subject', 'category', 'status', 'priority',
+          'createdAt', 'updatedAt', 'lastMessage', 'lastMessageAt',
+          'assignedAdminId', 'assignedAdminName', 'unreadByUser', 'unreadByAdmin'
+        ]);
+
+      allow update: if isActiveAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid &&
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['lastMessage', 'lastMessageAt', 'updatedAt', 'unreadByUser', 'unreadByAdmin']));
+
+      match /messages/{messageId} {
+        allow read: if isActiveAdmin() ||
+          signedIn() && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.userId == request.auth.uid;
+
+        allow create: if isActiveAdmin() ||
+          (signedIn() &&
+           request.resource.data.senderId == request.auth.uid &&
+           request.resource.data.senderRole == 'user' &&
+           get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.userId == request.auth.uid);
+
+        allow update, delete: if false;
+      }
+
+      match /internalNotes/{noteId} {
+        allow read, create, update, delete: if isActiveAdmin();
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow read, update: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isActiveAdmin();
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    match /admins/{adminId} {
+      allow read: if isActiveAdmin();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create: if isActiveAdmin();
+      allow update, delete: if false;
+    }
+  }
+}

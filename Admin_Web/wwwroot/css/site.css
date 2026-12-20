@@ -32,149 +32,134 @@ body {
     font-family: "Segoe UI", Arial, sans-serif;
 }
 
-
-/* =========================
-   SIDEBAR
-========================= */
+/* ================================
+   EDUNEST SIDEBAR
+================================ */
 
 .sidebar {
     position: fixed;
-    left: 0;
     top: 0;
-    bottom: 0;
-    width: 245px;
-    background: var(--sidebar-bg);
-    border-right: 1px solid var(--sidebar-border);
-    padding: 30px 18px;
+    left: 0;
+    width: 260px;
+    height: 100vh;
+    background: #30414e;
+    color: #FFFFFF;
     display: flex;
     flex-direction: column;
     z-index: 1000;
+    overflow-y: auto;
+    transition: transform 0.3s ease;
 }
 
-
-/* =========================
-   BRAND
-========================= */
+/* Logo and brand */
 
 .sidebar-brand {
-    font-size: 24px;
-    font-weight: 600;
-    color: #1e1b2e;
-    padding: 0 15px;
-    margin-bottom: 32px;
-    letter-spacing: -0.5px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 22px 20px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
 }
 
-    .sidebar-brand span {
-        font-weight: 400;
-    }
+.sidebar-brand img {
+    width: 45px;
+    height: 45px;
+    object-fit: contain;
+    border-radius: 10px;
+    background: #FFFFFF;
+    padding: 4px;
+}
 
+.sidebar-brand strong {
+    display: block;
+    color: #FFFFFF;
+    font-size: 20px;
+    font-weight: 700;
+}
 
-/* =========================
-   PROFILE
-========================= */
+.sidebar-brand small {
+    display: block;
+    color: #D5E1F0;
+    font-size: 11px;
+    margin-top: 3px;
+}
+
+/* Profile */
 
 .sidebar-profile {
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-    margin-bottom: 30px;
+    padding: 18px 20px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
 }
 
-.profile-avatar {
-    width: 43px;
-    height: 43px;
-    border-radius: 50%;
-    background: linear-gradient( 135deg, #8f84f0, #5b4ee5 );
-    color: white;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 13px;
-    font-weight: 600;
-    margin-right: 11px;
+/* Section titles */
+
+.sidebar-section-title {
+    padding: 18px 20px 8px;
+    color: #AFC5DF;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
 }
 
-.profile-info {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
-
-    .profile-info small {
-        font-size: 10px;
-        color: #9ca3af;
-        margin-bottom: 2px;
-    }
-
-    .profile-info strong {
-        font-size: 12px;
-        color: #1e1b2e;
-        font-weight: 600;
-    }
-
-
-/* =========================
-   NAVIGATION
-========================= */
+/* Navigation */
 
 .sidebar-nav {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
+    padding: 8px 12px;
 }
 
 .sidebar-link {
-    position: relative;
     display: flex;
     align-items: center;
-    width: 100%;
-    min-height: 42px;
-    padding: 0 13px;
-    border-radius: 9px;
-    color: var(--sidebar-text);
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 5px;
+    border-radius: 8px;
+    color: #D5E1F0;
     text-decoration: none;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     transition: all 0.2s ease;
 }
 
-    .sidebar-link:hover {
-        background: var(--sidebar-hover);
-        color: var(--sidebar-dark);
-        text-decoration: none;
+.sidebar-link i {
+    font-size: 18px;
+    width: 22px;
+    text-align: center;
+}
+
+.sidebar-link:hover {
+    background: rgba(255,255,255,0.12);
+    color: #FFFFFF;
+}
+
+.sidebar-link.active {
+    background: #EAF2FA;
+    color: #153D70;
+    font-weight: 700;
+}
+
+/* Logout */
+
+.sidebar .logout-link {
+    color: #FFD6D6;
+}
+
+.sidebar .logout-link:hover {
+    background: rgba(255,80,80,0.15);
+    color: #FFFFFF;
+}
+
+/* Mobile */
+
+@media (max-width: 768px) {
+    .sidebar {
+        transform: translateX(-100%);
     }
 
-    .sidebar-link.active {
-        background: var(--sidebar-active);
-        color: var(--accent-dark);
-        font-weight: 600;
+    .sidebar.sidebar-open {
+        transform: translateX(0);
     }
-
-        .sidebar-link.active::before {
-            content: "";
-            position: absolute;
-            left: 0;
-            top: 10px;
-            bottom: 10px;
-            width: 3px;
-            background: var(--accent);
-            border-radius: 0 4px 4px 0;
-        }
-
-
-/* =========================
-   ICONS
-========================= */
-
-.sidebar-icon {
-    width: 25px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    margin-right: 9px;
-    font-size: 16px;
-    color: #8b8b9a;
 }
 
 .sidebar-link.active .sidebar-icon {
@@ -309,7 +294,7 @@ body {
 
 
 /* =====================================================
-   LOGIN PAGE  (left as-is — not part of the dashboard color change)
+   LOGIN PAGE  (left as-is ï¿½ not part of the dashboard color change)
 ===================================================== */
 
 .login-page {
@@ -1260,7 +1245,7 @@ body {
 }
 
 /* =========================================================
-   LESSON FORM PAGES (Add / Edit Lesson) — same visual
+   LESSON FORM PAGES (Add / Edit Lesson) ï¿½ same visual
    language as the upload modal, used as a full page.
 ========================================================= */
 
