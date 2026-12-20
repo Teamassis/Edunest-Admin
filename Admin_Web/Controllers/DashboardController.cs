@@ -1,9 +1,11 @@
 ﻿using EduNestAdmin.Models;
 using EduNestAdmin.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EduNestAdmin.Controllers
 {
+    [Authorize(Roles = "admin,super_admin")]
     public class DashboardController : Controller
     {
         private readonly FirebaseService _firebase;

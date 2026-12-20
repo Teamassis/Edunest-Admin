@@ -1739,6 +1739,218 @@ body {
     margin-top: 8px;
 }
 
+/* Support management */
+.support-filter {
+    display: grid;
+    grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(140px, 1fr)) auto;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.support-filter input,
+.support-filter select {
+    min-height: 38px;
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 7px 10px;
+    background: #fff;
+}
+
+.support-ticket-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.support-ticket-row {
+    display: grid;
+    grid-template-columns: 44px 1fr 180px;
+    gap: 12px;
+    align-items: center;
+    min-height: 84px;
+    padding: 12px 8px;
+    border-top: 1px solid var(--card-border);
+    color: inherit;
+    text-decoration: none;
+}
+
+.support-ticket-row:hover {
+    background: var(--sidebar-hover);
+    color: inherit;
+}
+
+.support-ticket-row--unread {
+    background: #f8fbff;
+    border-left: 3px solid var(--accent);
+}
+
+.support-user {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--sidebar-active);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+}
+
+.support-user img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.support-ticket-main,
+.support-ticket-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.support-ticket-main small,
+.support-ticket-meta small {
+    color: var(--text-muted);
+}
+
+.support-last-message {
+    max-width: 620px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.support-ticket-meta {
+    align-items: flex-end;
+}
+
+.support-status {
+    text-transform: capitalize;
+    color: var(--accent-dark);
+    font-weight: 700;
+}
+
+.support-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+    gap: 18px;
+}
+
+.support-conversation {
+    display: flex;
+    flex-direction: column;
+    min-height: 580px;
+}
+
+.support-messages {
+    flex: 1;
+    max-height: 430px;
+    overflow-y: auto;
+    padding-right: 8px;
+}
+
+.support-message {
+    max-width: 78%;
+    margin: 8px 0;
+    padding: 12px;
+    border-radius: 12px;
+    background: #f1f5f9;
+}
+
+.support-message--admin {
+    margin-left: auto;
+    background: var(--sidebar-active);
+}
+
+.support-message p {
+    margin: 5px 0;
+    white-space: pre-wrap;
+}
+
+.support-message small {
+    color: var(--text-muted);
+}
+
+.support-reply {
+    border-top: 1px solid var(--card-border);
+    padding-top: 12px;
+}
+
+.support-reply textarea,
+.support-sidebar textarea {
+    width: 100%;
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 10px;
+}
+
+.support-reply > div {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.support-reply select,
+.support-sidebar select {
+    border: 1px solid var(--card-border);
+    border-radius: 8px;
+    padding: 7px;
+}
+
+.support-reply .btn {
+    margin-left: auto;
+}
+
+.support-sidebar dl {
+    display: grid;
+    grid-template-columns: 100px 1fr;
+    gap: 8px;
+}
+
+.support-sidebar dt {
+    color: var(--text-muted);
+}
+
+.support-sidebar dd {
+    margin: 0;
+}
+
+.support-notes {
+    max-height: 180px;
+    overflow-y: auto;
+    margin-bottom: 10px;
+}
+
+.support-notes div {
+    padding: 8px;
+    margin-bottom: 6px;
+    border-radius: 8px;
+    background: #fff8e1;
+}
+
+.support-notes p {
+    margin: 3px 0 0;
+}
+
+@media (max-width: 900px) {
+    .support-filter {
+        grid-template-columns: 1fr;
+    }
+
+    .support-detail-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .support-ticket-row {
+        grid-template-columns: 44px 1fr;
+    }
+
+    .support-ticket-meta {
+        grid-column: 2;
+        align-items: flex-start;
+    }
+}
+
 .lf-card {
     background: #fff;
     border: 1px solid #e2e8f0;

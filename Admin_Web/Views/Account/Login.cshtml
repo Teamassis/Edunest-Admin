@@ -62,8 +62,8 @@
 
 
         <!-- Login -->
-        <button type="submit" class="login-button">
-            Get Started
+        <button type="submit" class="login-button" id="login-submit">
+            Sign in
         </button>
 
     </form>
@@ -109,6 +109,12 @@
 @section Scripts {
 
     <script>
+        document.querySelector("form").addEventListener("submit", function () {
+            const button = document.getElementById("login-submit");
+            button.disabled = true;
+            button.textContent = "Signing in...";
+        });
+
         function togglePassword() {
             const password = document.querySelector(
                 'input[name="password"]'

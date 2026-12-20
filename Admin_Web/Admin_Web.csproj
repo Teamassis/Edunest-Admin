@@ -12,5 +12,11 @@
     <PackageReference Include="Google.Apis.Auth" Version="1.75.0" />
     <PackageReference Include="Google.Cloud.Firestore" Version="4.4.0" />
   </ItemGroup>
+    <ItemGroup>
+  <Compile Remove="AdminBootstrap/**" />
+  <Content Remove="AdminBootstrap/**" />
+  <EmbeddedResource Remove="AdminBootstrap/**" />
+  <None Remove="AdminBootstrap/**" />
+</ItemGroup>
 
 </Project>

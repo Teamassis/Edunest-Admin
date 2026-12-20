@@ -4,8 +4,11 @@ using EduNestAdmin.Models;
 using EduNestAdmin.Services;
 using Microsoft.AspNetCore.Mvc;
 
+using Microsoft.AspNetCore.Authorization;
+
 namespace EduNestAdmin.Controllers
 {
+    [Authorize(Roles = "admin,super_admin")]
     public class LibraryController : Controller
     {
         private readonly FirebaseService _firebase;

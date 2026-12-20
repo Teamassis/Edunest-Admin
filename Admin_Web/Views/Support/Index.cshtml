@@ -1,0 +1,79 @@
+@model EduNestAdmin.Models.SupportDashboardViewModel
+@{
+    ViewData["Title"] = "User Support";
+}
+
+<div class="page-header">
+    <h1 class="page-title">User Support</h1>
+    <p class="page-subtitle">Manage student support requests</p>
+</div>
+
+<section class="stat-grid">
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Total Tickets</span></div><div class="stat-value">@Model.TotalTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">New / Unread</span></div><div class="stat-value">@Model.NewTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Open</span></div><div class="stat-value">@Model.OpenTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">In Progress</span></div><div class="stat-value">@Model.InProgressTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Waiting for User</span></div><div class="stat-value">@Model.WaitingForUserTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Resolved</span></div><div class="stat-value">@Model.ResolvedTickets</div></div>
+</section>
+
+<section class="panel" style="margin-top:24px;">
+    <form method="get" class="support-filter">
+        <input type="search" name="search" value="@ViewBag.Search" placeholder="Search ticket, user, email, or subject" />
+        <select name="status" value="@ViewBag.Status">
+            <option value="">All statuses</option>
+            @foreach (var value in new[] { "open", "in_progress", "waiting_for_user", "resolved", "closed" })
+            {
+                <option value="@value" selected="@(ViewBag.Status == value)">@value.Replace('_', ' ')</option>
+            }
+        </select>
+        <select name="category">
+            <option value="">All categories</option>
+            @foreach (var value in new[] { "Account & Login", "Profile Problems", "Posts & Comments", "Chat & Calls", "Library & Learning Materials", "Notifications", "Privacy & Security", "Bug Report", "Other" })
+            {
+                <option value="@value" selected="@(ViewBag.Category == value)">@value</option>
+            }
+        </select>
+        <select name="priority">
+            <option value="">All priorities</option>
+            @foreach (var value in new[] { "low", "normal", "high", "urgent" })
+            {
+                <option value="@value" selected="@(ViewBag.Priority == value)">@value</option>
+            }
+        </select>
+        <button type="submit" class="btn btn-primary">Filter</button>
+    </form>
+
+    <div class="support-ticket-list">
+        @foreach (var ticket in Model.Tickets)
+        {
+            <a asp-action="Details" asp-route-id="@ticket.Id"
+               class="support-ticket-row @(ticket.UnreadByAdmin ? "support-ticket-row--unread" : "")">
+                <div class="support-user">
+                    @if (!string.IsNullOrWhiteSpace(ticket.ProfileImageUrl))
+                    {
+                        <img src="@ticket.ProfileImageUrl" alt="" />
+                    }
+                    else
+                    {
+                        <span>@(string.IsNullOrWhiteSpace(ticket.UserName) ? "U" : ticket.UserName[..1].ToUpper())</span>
+                    }
+                </div>
+                <div class="support-ticket-main">
+                    <strong>@ticket.Subject</strong>
+                    <small>@ticket.UserName · @ticket.TicketId · @ticket.Category</small>
+                    <small class="support-last-message">@ticket.LastMessage</small>
+                </div>
+                <div class="support-ticket-meta">
+                    <span class="support-status">@ticket.Status.Replace('_', ' ')</span>
+                    <span>@ticket.Priority</span>
+                    <small>@ticket.UpdatedAt?.ToLocalTime().ToString("MMM d, HH:mm")</small>
+                </div>
+            </a>
+        }
+        @if (!Model.Tickets.Any())
+        {
+            <p class="empty-state">No support tickets match this view.</p>
+        }
+    </div>
+</section>

@@ -76,6 +76,23 @@
                 <span>FAQ &amp; Access Control</span>
             </a>
 
+            <a asp-controller="Support"
+               asp-action="Index"
+               class="sidebar-link @Active("Support")">
+                <span class="sidebar-icon">💬</span>
+                <span>User Support</span>
+            </a>
+
+            @if (User.IsInRole("super_admin"))
+            {
+                <a asp-controller="Admins"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Admins")">
+                    <span class="sidebar-icon">👥</span>
+                    <span>Admin Management</span>
+                </a>
+            }
+
         </nav>
 
         <div class="sidebar-bottom">

@@ -1,0 +1,95 @@
+@model EduNestAdmin.Models.SupportDashboardViewModel
+@{
+    ViewData["Title"] = "Support Ticket";
+    var ticket = Model.SelectedTicket!;
+}
+
+<div class="page-header">
+    <h1 class="page-title">@ticket.Subject</h1>
+    <p class="page-subtitle">@ticket.TicketId · @ticket.Category</p>
+</div>
+
+<section class="support-detail-grid">
+    <div class="panel support-conversation">
+        <div class="support-messages" id="support-messages">
+            @foreach (var message in Model.Messages)
+            {
+                <div class="support-message @(message.SenderRole == "admin" ? "support-message--admin" : "")">
+                    <strong>@(message.SenderRole == "admin" ? "Administrator" : ticket.UserName)</strong>
+                    <p>@message.Message</p>
+                    @foreach (var image in message.ImageUrls)
+                    {
+                        <a href="@image" target="_blank" rel="noopener">View attachment</a>
+                    }
+                    <small>@message.CreatedAt?.ToLocalTime().ToString("MMM d, HH:mm")</small>
+                </div>
+            }
+        </div>
+
+        <form asp-action="Reply" method="post" class="support-reply">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ticketId" value="@ticket.Id" />
+            <textarea name="message" rows="3" required placeholder="Write a reply..."></textarea>
+            <div>
+                <select name="status">
+                    @foreach (var value in new[] { "open", "in_progress", "waiting_for_user", "resolved", "closed" })
+                    {
+                        <option value="@value" selected="@(ticket.Status == value)">@value.Replace('_', ' ')</option>
+                    }
+                </select>
+                <select name="priority">
+                    @foreach (var value in new[] { "low", "normal", "high", "urgent" })
+                    {
+                        <option value="@value" selected="@(ticket.Priority == value)">@value</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-primary">Send Reply</button>
+            </div>
+        </form>
+    </div>
+
+    <aside class="panel support-sidebar">
+        <h2>Ticket details</h2>
+        <dl>
+            <dt>User</dt><dd>@ticket.UserName</dd>
+            <dt>Email</dt><dd>@ticket.UserEmail</dd>
+            <dt>Status</dt><dd>@ticket.Status.Replace('_', ' ')</dd>
+            <dt>Priority</dt><dd>@ticket.Priority</dd>
+            <dt>Assigned to</dt><dd>@(ticket.AssignedAdminName ?? "Unassigned")</dd>
+        </dl>
+
+        <form asp-action="UpdateTicket" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ticketId" value="@ticket.Id" />
+            <label>Status</label>
+            <select name="status" class="form-select">
+                @foreach (var value in new[] { "open", "in_progress", "waiting_for_user", "resolved", "closed" })
+                {
+                    <option value="@value" selected="@(ticket.Status == value)">@value.Replace('_', ' ')</option>
+                }
+            </select>
+            <label>Priority</label>
+            <select name="priority" class="form-select">
+                @foreach (var value in new[] { "low", "normal", "high", "urgent" })
+                {
+                    <option value="@value" selected="@(ticket.Priority == value)">@value</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-outline-primary w-100 mt-3">Update Ticket</button>
+        </form>
+
+        <h2 class="mt-4">Internal notes</h2>
+        <div class="support-notes">
+            @foreach (var note in Model.InternalNotes)
+            {
+                <div><strong>@note.SenderId</strong><p>@note.Message</p></div>
+            }
+        </div>
+        <form asp-action="InternalNote" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ticketId" value="@ticket.Id" />
+            <textarea name="note" rows="3" required placeholder="Admin-only note"></textarea>
+            <button type="submit" class="btn btn-outline-secondary mt-2">Add Internal Note</button>
+        </form>
+    </aside>
+</section>

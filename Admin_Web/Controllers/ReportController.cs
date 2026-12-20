@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Mvc;
 using Google.Cloud.Firestore;
 using EduNestAdmin.Models;
 using EduNestAdmin.Services;
+using Microsoft.AspNetCore.Authorization;
 
 namespace EduNestAdmin.Controllers
 {
+    [Authorize(Roles = "admin,super_admin")]
     public class ReportsController : Controller
     {
         private readonly ReportFlaggingService _reportFlaggingService;
