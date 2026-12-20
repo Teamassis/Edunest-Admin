@@ -9,6 +9,7 @@ builder.Services.AddSingleton<ReportFlaggingService>();
 builder.Services.AddSingleton<AdminAuthService>();
 builder.Services.AddSingleton<SupportService>();
 builder.Services.AddHttpClient();
+builder.Services.AddHostedService<ReportHistoryCleanupService>();
 
 // MVC
 builder.Services.AddControllersWithViews();
