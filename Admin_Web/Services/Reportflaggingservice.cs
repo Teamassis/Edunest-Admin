@@ -1,569 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using Google.Cloud.Firestore;
-using EduNestAdmin.Models;
-
-namespace EduNestAdmin.Services
-{
-    public class ReportFlaggingService
-    {
-        private readonly FirestoreDb _firestore;
-        private const int ReportThreshold = 5;
-
-        public ReportFlaggingService(FirebaseService firebaseService)
-        {
-            _firestore = firebaseService.Firestore;
-        }
-
-        /// <summary>
-        /// Call this whenever a user submits a new report from the app.
-        /// The app should include targetAuthorId (the post/comment's
-        /// author uid) whenever targetType is "post" or "comment", so
-        /// no extra lookup is needed later.
-        /// </summary>
-        public async Task SubmitReportAsync(ReportModel report)
-        {
-            report.Status = "pending";
-            report.CreatedAt = Timestamp.GetCurrentTimestamp();
-
-            await _firestore.Collection("reports").AddAsync(report);
-
-            await CheckAndFlagAccountAsync(report);
-        }
-
-        /// <summary>
-        /// Counts how many DIFFERENT users have reported the same target
-        /// (same targetId + targetType).
-        /// </summary>
-        public async Task<int> GetDistinctReporterCountAsync(string targetId, string targetType)
-        {
-            Query reportsQuery = _firestore.Collection("reports")
-                .WhereEqualTo("targetId", targetId)
-                .WhereEqualTo("targetType", targetType);
-
-            QuerySnapshot snapshot = await reportsQuery.GetSnapshotAsync();
-
-            var distinctReporters = new HashSet<string>();
-            foreach (DocumentSnapshot doc in snapshot.Documents)
-            {
-                if (doc.TryGetValue("reporterId", out string reporterId) &&
-                    !string.IsNullOrEmpty(reporterId))
-                {
-                    distinctReporters.Add(reporterId);
-                }
-            }
-
-            return distinctReporters.Count;
-        }
-
-        /// <summary>
-        /// Auto-flag: once ReportThreshold distinct reporters is reached,
-        /// the related account is moved into "pending" automatically.
-        /// </summary>
-        public async Task CheckAndFlagAccountAsync(ReportModel report)
-        {
-            int reporterCount = await GetDistinctReporterCountAsync(report.TargetId, report.TargetType);
-            if (reporterCount < ReportThreshold)
-                return;
-
-            string? accountUid = await ResolveAccountUidAsync(report);
-            if (string.IsNullOrEmpty(accountUid))
-                return;
-
-            await SetAccountStatusAsync(accountUid, "pending");
-        }
-
-        /// <summary>
-        /// Finds the account (uid) a report ultimately points to.
-        /// Preference order:
-        /// 1) report.TargetAuthorId, if the app already supplied it (fast, no query)
-        /// 2) targetType "account" -> targetId IS the uid already
-        /// 3) targetType "post"/"comment" without TargetAuthorId -> best-effort
-        ///    fallback lookup (older reports only; see GetContentAuthorUidAsync)
-        /// </summary>
-        public async Task<string?> ResolveAccountUidAsync(ReportModel report)
-        {
-            if (!string.IsNullOrEmpty(report.TargetAuthorId))
-                return report.TargetAuthorId;
-
-            if (report.TargetType == "account")
-                return report.TargetId;
-
-            return await GetContentAuthorUidAsync(report.TargetId, report.TargetType);
-        }
-
-        /// <summary>
-        /// Overload for places that only have targetId/targetType on hand
-        /// (no TargetAuthorId available) — e.g. the admin Reports list
-        /// when iterating saved reports.
-        /// </summary>
-        public Task<string?> ResolveAccountUidAsync(string targetId, string targetType)
-        {
-            var stub = new ReportModel { TargetId = targetId, TargetType = targetType };
-            return ResolveAccountUidAsync(stub);
-        }
-
-        /// <summary>
-        /// Admin manual action: set a user's account status directly to
-        /// "disabled", "warning", or "normal" (also used internally for
-        /// the auto "pending" flag above).
-        /// </summary>
-        public async Task SetAccountStatusAsync(string uid, string status)
-        {
-            await _firestore.Collection("users").Document(uid)
-                .UpdateAsync("accountStatus", status);
-        }
-
-        /// <summary>
-        /// FALLBACK ONLY — used for reports saved before targetAuthorId
-        /// existed. Requires a Firestore Collection Group index on
-        /// "comments"/"id" for the comment branch; if that index is
-        /// missing or still building, this safely returns null instead
-        /// of crashing the whole Reports page.
-        /// </summary>
-        private async Task<string?> GetContentAuthorUidAsync(string targetId, string targetType)
-        {
-            try
-            {
-                if (targetType == "post")
-                {
-                    DocumentSnapshot postDoc = await _firestore.Collection("posts")
-                        .Document(targetId).GetSnapshotAsync();
-
-                    if (postDoc.Exists && postDoc.TryGetValue("authorId", out string postAuthorId))
-                        return postAuthorId;
-
-                    return null;
-                }
-
-                if (targetType == "comment")
-                {
-                    Query commentQuery = _firestore.CollectionGroup("comments")
-                        .WhereEqualTo("id", targetId)
-                        .Limit(1);
-
-                    QuerySnapshot commentSnapshot = await commentQuery.GetSnapshotAsync();
-                    foreach (DocumentSnapshot commentDoc in commentSnapshot.Documents)
-                    {
-                        if (commentDoc.TryGetValue("authorId", out string commentAuthorId))
-                            return commentAuthorId;
-                    }
-                }
-
-                return null;
-            }
-            catch (Exception)
-            {
-                // Missing/building Firestore index, or any other lookup
-                // failure — don't take down the whole page for it.
-                return null;
-            }
-        }
-    }
-=======
- : DateTime.MinValue
-                        })
-                        .OrderByDescending(e => e.CreatedAt)
-                        .ToList();
-
-                    return (doc.Id, list);
-                });
-
-                var historyResults = await Task.WhenAll(historyTasks);
-                foreach (var (docId, list) in historyResults)
-                {
-                    entriesByUid[docId] = list;
-                }
-            }
-
-            var items = new List<ReportedAccountHistoryItem>();
-            foreach (DocumentSnapshot doc in activeDocs)
-            {
-                string uid = doc.TryGetValue("uid", out string storedUid) && !string.IsNullOrEmpty(storedUid)
-                    ? storedUid
-                    : doc.Id;
-
-                string userName = doc.TryGetValue("userName", out string storedName) ? storedName : string.Empty;
-                string userEmail = doc.TryGetValue("userEmail", out string storedEmail) ? storedEmail : string.Empty;
-                string accountStatus = doc.TryGetValue("accountStatus", out string storedStatus)
-                    ? ModerationConstants.Normalize(storedStatus)
-                    : ModerationConstants.AccountActive;
-
-                if (cachedUsers.TryGetValue(uid, out var userSnap))
-                {
-                    if (!userSnap.Exists)
-                    {
-                        accountStatus = ModerationConstants.AccountDeleted;
-                    }
-                    else
-                    {
-                        if (userSnap.TryGetValue("name", out string liveName) && !string.IsNullOrEmpty(liveName))
-                            userName = liveName;
-                        if (userSnap.TryGetValue("email", out string liveEmail) && !string.IsNullOrEmpty(liveEmail))
-                            userEmail = liveEmail;
-
-                        accountStatus = userSnap.TryGetValue("accountStatus", out string liveStatus)
-                            ? ModerationConstants.Normalize(liveStatus)
-                            : ModerationConstants.AccountActive;
-                    }
-                }
-
-                int totalInYear = ReadInt(doc, "totalReportsInYear");
-                int postCount = ReadInt(doc, "postReportsCount");
-                int commentCount = ReadInt(doc, "commentReportsCount");
-                int accountCount = ReadInt(doc, "accountReportsCount");
-
-                DateTime? lastReportedAt = doc.TryGetValue("lastReportedAt", out Timestamp lastTs) ? lastTs.ToDateTime() : null;
-                DateTime? cycleStartedAt = doc.TryGetValue("cycleStartedAt", out Timestamp startTs) ? startTs.ToDateTime() : null;
-                DateTime? nextClearAt = doc.TryGetValue("nextClearAt", out Timestamp nextTs) ? nextTs.ToDateTime() : null;
-
-                entriesByUid.TryGetValue(doc.Id, out var entries);
-
-                items.Add(new ReportedAccountHistoryItem
-                {
-                    Uid = uid,
-                    UserName = userName,
-                    UserEmail = userEmail,
-                    AccountStatus = accountStatus,
-                    TotalReportsInYear = totalInYear,
-                    PostReportsCount = postCount,
-                    CommentReportsCount = commentCount,
-                    AccountReportsCount = accountCount,
-                    LastReportedAt = lastReportedAt,
-                    CycleStartedAt = cycleStartedAt,
-                    NextClearAt = nextClearAt,
-                    IsFrequentlyReported = totalInYear >= threshold,
-                    HistoryEntries = entries ?? new List<ReportedAccountHistoryEntry>()
-                });
-            }
-
-            return items
-                .OrderByDescending(i => i.TotalReportsInYear)
-                .ThenByDescending(i => i.LastReportedAt ?? DateTime.MinValue)
-                .ToList();
-        }
-
-        // =========================================================
-        // ADMIN MODERATION ACTIONS
-        // =========================================================
-
-        public async Task UpdateReportStatusAsync(string reportId, string status)
-        {
-            if (string.IsNullOrWhiteSpace(reportId))
-                throw new ArgumentException("ReportId is required.", nameof(reportId));
-
-            string normalizedStatus = ModerationConstants.Normalize(status);
-            if (!ModerationConstants.AllowedReportStatuses.Contains(normalizedStatus))
-                throw new ArgumentException("Invalid report status.", nameof(status));
-
-            DocumentReference docRef = _firestore.Collection(ReportsCollection).Document(reportId);
-            DocumentSnapshot snap = await docRef.GetSnapshotAsync();
-            if (!snap.Exists)
-                return;
-
-            // When resolving or dismissing, close all active reports pointing to the same target.
-            if ((normalizedStatus == ModerationConstants.StatusResolved ||
-                 normalizedStatus == ModerationConstants.StatusDismissed) &&
-                snap.TryGetValue("targetId", out string targetId) &&
-                snap.TryGetValue("targetType", out string targetType) &&
-                !string.IsNullOrEmpty(targetId) &&
-                !string.IsNullOrEmpty(targetType))
-            {
-                await MarkTargetReportsStatusAsync(targetId, targetType, normalizedStatus, onlyActive: true);
-            }
-
-            await docRef.UpdateAsync("status", normalizedStatus);
-        }
-
-        /// <summary>
-        /// Admin កំណត់ស្ថានភាព Account៖ "disabled", "warning" (ផ្ញើ Notification ប៉ុណ្ណោះ), ឬ "active"
-        /// </summary>
-        public async Task SetAccountStatusAsync(
-            string uid,
-            string status,
-            bool sendNotification = true,
-            string? reportId = null,
-            bool resolveRelatedReports = true)
-        {
-            if (string.IsNullOrWhiteSpace(uid))
-                throw new ArgumentException("Uid is required.", nameof(uid));
-
-            string normalizedStatus = ModerationConstants.Normalize(status);
-            if (!ModerationConstants.AllowedAccountStatuses.Contains(normalizedStatus))
-                throw new ArgumentException("Invalid account status.", nameof(status));
-
-            DocumentReference userRef = _firestore.Collection(UsersCollection).Document(uid);
-            DocumentSnapshot snap = await userRef.GetSnapshotAsync();
-
-            if (normalizedStatus != ModerationConstants.AccountWarning)
-            {
-                if (snap.Exists)
-                {
-                    await userRef.UpdateAsync("accountStatus", normalizedStatus);
-                }
-
-                await SyncReportedUserAccountStatusAsync(uid, normalizedStatus);
-            }
-
-            if (sendNotification && snap.Exists)
-            {
-                if (normalizedStatus == ModerationConstants.AccountActive)
-                {
-                    await SendUserNotificationAsync(
-                        uid,
-                        "Account Restored",
-                        "Your account has been reviewed by an admin and restored to active.",
-                        "account_active",
-                        uid);
-                }
-                else if (normalizedStatus == ModerationConstants.AccountWarning)
-                {
-                    var (warnTitle, warnMessage, warnType, warnTargetId, warnPostId, warnCommentId) =
-                        await BuildWarningNotificationDetailsAsync(uid, reportId);
-
-                    await SendUserNotificationAsync(
-                        uid: uid,
-                        title: warnTitle,
-                        message: warnMessage,
-                        type: warnType,
-                        targetId: warnTargetId,
-                        postId: warnPostId,
-                        commentId: warnCommentId);
-                }
-                else if (normalizedStatus == ModerationConstants.AccountDisabled)
-                {
-                    await SendUserNotificationAsync(
-                        uid,
-                        "Account Disabled",
-                        "Your account has been disabled by an admin due to repeated violations or reports.",
-                        "account_disabled",
-                        uid);
-                }
-            }
-
-            if (resolveRelatedReports)
-            {
-                await MarkTargetReportsStatusAsync(uid, ModerationConstants.TargetAccount, ModerationConstants.StatusResolved, onlyActive: true);
-                if (!string.IsNullOrWhiteSpace(reportId))
-                {
-                    await MarkSpecificReportResolvedAsync(reportId);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Admin សម្រេចចិត្តលុប Account ចោលជាស្ថាពរ (Firestore + Firebase Authentication)
-        /// </summary>
-        public async Task DeleteAccountAsync(string uid, string? reportId = null)
-        {
-            if (string.IsNullOrWhiteSpace(uid))
-                throw new ArgumentException("Uid is required.", nameof(uid));
-
-            DocumentReference userRef = _firestore.Collection(UsersCollection).Document(uid);
-            DocumentSnapshot snap = await userRef.GetSnapshotAsync();
-            if (snap.Exists)
-            {
-                await userRef.DeleteAsync();
-            }
-
-            await SyncReportedUserAccountStatusAsync(uid, ModerationConstants.AccountDeleted);
-
-            // លុបចេញពី Firebase Authentication ផងដែរ (មិនឱ្យបង្ក error ប្រសិនបើមិនមានក្នុង Auth)
-            if (FirebaseApp.DefaultInstance != null)
-            {
-                try
-                {
-                    await FirebaseAuth.DefaultInstance.DeleteUserAsync(uid);
-                }
-                catch (FirebaseAuthException ex) when (ex.AuthErrorCode == AuthErrorCode.UserNotFound)
-                {
-                    _logger.LogInformation("Firebase Auth user {Uid} was already absent.", uid);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to delete Firebase Auth user {Uid}.", uid);
-                }
-            }
-
-            await MarkTargetReportsStatusAsync(uid, ModerationConstants.TargetAccount, ModerationConstants.StatusResolved, onlyActive: true);
-            await MarkAuthorReportsResolvedAsync(uid);
-
-            if (!string.IsNullOrWhiteSpace(reportId))
-            {
-                await MarkSpecificReportResolvedAsync(reportId);
-            }
-        }
-
-        // =========================================================
-        // CONTENT DELETION & AUTHOR RESOLUTION HELPERS
-        // =========================================================
-
-        public async Task<bool> DeleteReportedContentAsync(
-            string targetId,
-            string targetType,
-            string? parentPostId = null,
-            string? knownAuthorUid = null)
-        {
-            if (string.IsNullOrWhiteSpace(targetId))
-                throw new ArgumentException("TargetId is required.", nameof(targetId));
-
-            string normalizedType = ModerationConstants.Normalize(targetType);
-            string? authorUid = !string.IsNullOrWhiteSpace(knownAuthorUid)
-                ? knownAuthorUid
-                : await ResolveAccountUidAsync(targetId, normalizedType, parentPostId);
-
-            bool deleted = false;
-            if (normalizedType == ModerationConstants.TargetPost)
-            {
-                deleted = await DeletePostAsync(targetId);
-            }
-            else if (normalizedType == ModerationConstants.TargetComment)
-            {
-                deleted = await DeleteCommentAsync(targetId, parentPostId);
-            }
-
-            // Close all active reports on this content target regardless of whether it was already removed
-            await MarkTargetReportsStatusAsync(targetId, normalizedType, ModerationConstants.StatusResolved, onlyActive: true);
-
-            if (deleted && !string.IsNullOrEmpty(authorUid))
-            {
-                string title = normalizedType == ModerationConstants.TargetPost ? "Post Removed" : "Comment Removed";
-                string msg = normalizedType == ModerationConstants.TargetPost
-                    ? "Your post was removed by an admin for violating community standards."
-                    : "Your comment was removed by an admin for violating community standards.";
-
-                await SendUserNotificationAsync(
-                    uid: authorUid,
-                    title: title,
-                    message: msg,
-                    type: normalizedType == ModerationConstants.TargetPost ? "post_deleted" : "comment_deleted",
-                    targetId: targetId);
-            }
-
-            return deleted;
-        }
-
-        private async Task<bool> DeleteCommentAsync(string commentId, string? parentPostId)
-        {
-            if (!string.IsNullOrEmpty(parentPostId))
-            {
-                DocumentReference docRef = _firestore.Collection(PostsCollection)
-                    .Document(parentPostId)
-                    .Collection("comments")
-                    .Document(commentId);
-
-                DocumentSnapshot snap = await docRef.GetSnapshotAsync();
-                if (snap.Exists)
-                {
-                    await docRef.DeleteAsync();
-                    InvalidateCommentGroupCache();
-                    return true;
-                }
-            }
-
-            DocumentReference rootCommentRef = _firestore.Collection("comments").Document(commentId);
-            DocumentSnapshot rootSnap = await rootCommentRef.GetSnapshotAsync();
-            if (rootSnap.Exists)
-            {
-                await rootCommentRef.DeleteAsync();
-                InvalidateCommentGroupCache();
-                return true;
-            }
-
-            try
-            {
-                Query commentQuery = _firestore.CollectionGroup("comments")
-                    .WhereEqualTo("id", commentId)
-                    .Limit(1);
-
-                QuerySnapshot commentSnapshot = await commentQuery.GetSnapshotAsync();
-                foreach (DocumentSnapshot commentDoc in commentSnapshot.Documents)
-                {
-                    await commentDoc.Reference.DeleteAsync();
-                    InvalidateCommentGroupCache();
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "CollectionGroup comment deletion fallback failed for comment {CommentId}.", commentId);
-            }
-
-            // Final fallback: locate document by ID across CollectionGroup("comments")
-            var cache = await GetOrLoadCommentGroupCacheAsync();
-            if (cache.TryGetValue(commentId, out DocumentSnapshot? foundSnap) && foundSnap.Exists)
-            {
-                await foundSnap.Reference.DeleteAsync();
-                InvalidateCommentGroupCache();
-                return true;
-            }
-
-            return false;
-        }
-
-        private async Task<bool> DeletePostAsync(string postId)
-        {
-            DocumentReference postRef = _firestore.Collection(PostsCollection).Document(postId);
-            DocumentSnapshot postSnap = await postRef.GetSnapshotAsync();
-            if (!postSnap.Exists)
-                return false;
-
-            await DeleteCollectionInBatchesAsync(postRef.Collection("comments"));
-            await postRef.DeleteAsync();
-            return true;
-        }
-
-        private async Task DeleteCollectionInBatchesAsync(CollectionReference collection)
-        {
-            while (true)
-            {
-                QuerySnapshot snap = await collection.Limit(FirestoreBatchChunkSize).GetSnapshotAsync();
-                if (snap.Count == 0)
-                    break;
-
-                WriteBatch batch = _firestore.StartBatch();
-                foreach (DocumentSnapshot doc in snap.Documents)
-                {
-                    batch.Delete(doc.Reference);
-                }
-                await batch.CommitAsync();
-
-                if (snap.Count < FirestoreBatchChunkSize)
-                    break;
-            }
-        }
-
-        private async Task MarkTargetReportsStatusAsync(string targetId, string targetType, string newStatus, bool onlyActive = false)
-        {
-            string normalizedType = ModerationConstants.Normalize(targetType);
-            QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
-                .WhereEqualTo("targetId", targetId)
-                .WhereEqualTo("targetType", normalizedType)
-                .GetSnapshotAsync();
-
-            var docsToUpdate = snap.Documents.Where(doc =>
-            {
-                if (!onlyActive)
-                    return true;
-
-                string status = doc.TryGetValue("status", out string s)
-                    ? ModerationConstants.Normalize(s)
-                    : ModerationConstants.StatusPending;
-                return ModerationConstants.ActiveReportStatuses.Contains(status);
-            }).ToList();
-
-            await UpdateStatusInBatchesAsync(docsToUpdate, newStatus);
-        }
-
-        private async Task MarkAuthorReportsResolvedAsync(string authorUid)
-        {
-            QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
-                .WhereEqualTo("targetAuthorId", authorUid)
-                .GetSnapshotAsync();
-
-            var activeDocs = snap.Documents.Where(doc =>
-            {using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -1435,7 +870,408 @@ namespace EduNestAdmin.Services
                             Reason = h.TryGetValue("reason", out string reason) ? reason : string.Empty,
                             Description = h.TryGetValue("description", out string desc) ? desc : string.Empty,
                             ActionTaken = h.TryGetValue("actionTaken", out string act) ? act : string.Empty,
-                            CreatedAt = h.TryGetValue("createdAt", out Timestamp cTs) ? cTs.ToDateTime()
+                            CreatedAt = h.TryGetValue("createdAt", out Timestamp cTs) ? cTs.ToDateTime() : DateTime.MinValue
+                        })
+                        .OrderByDescending(e => e.CreatedAt)
+                        .ToList();
+
+                    return (doc.Id, list);
+                });
+
+                var historyResults = await Task.WhenAll(historyTasks);
+                foreach (var (docId, list) in historyResults)
+                {
+                    entriesByUid[docId] = list;
+                }
+            }
+
+            var items = new List<ReportedAccountHistoryItem>();
+            foreach (DocumentSnapshot doc in activeDocs)
+            {
+                string uid = doc.TryGetValue("uid", out string storedUid) && !string.IsNullOrEmpty(storedUid)
+                    ? storedUid
+                    : doc.Id;
+
+                string userName = doc.TryGetValue("userName", out string storedName) ? storedName : string.Empty;
+                string userEmail = doc.TryGetValue("userEmail", out string storedEmail) ? storedEmail : string.Empty;
+                string accountStatus = doc.TryGetValue("accountStatus", out string storedStatus)
+                    ? ModerationConstants.Normalize(storedStatus)
+                    : ModerationConstants.AccountActive;
+
+                if (cachedUsers.TryGetValue(uid, out var userSnap))
+                {
+                    if (!userSnap.Exists)
+                    {
+                        accountStatus = ModerationConstants.AccountDeleted;
+                    }
+                    else
+                    {
+                        if (userSnap.TryGetValue("name", out string liveName) && !string.IsNullOrEmpty(liveName))
+                            userName = liveName;
+                        if (userSnap.TryGetValue("email", out string liveEmail) && !string.IsNullOrEmpty(liveEmail))
+                            userEmail = liveEmail;
+
+                        accountStatus = userSnap.TryGetValue("accountStatus", out string liveStatus)
+                            ? ModerationConstants.Normalize(liveStatus)
+                            : ModerationConstants.AccountActive;
+                    }
+                }
+
+                int totalInYear = ReadInt(doc, "totalReportsInYear");
+                int postCount = ReadInt(doc, "postReportsCount");
+                int commentCount = ReadInt(doc, "commentReportsCount");
+                int accountCount = ReadInt(doc, "accountReportsCount");
+
+                DateTime? lastReportedAt = doc.TryGetValue("lastReportedAt", out Timestamp lastTs) ? lastTs.ToDateTime() : null;
+                DateTime? cycleStartedAt = doc.TryGetValue("cycleStartedAt", out Timestamp startTs) ? startTs.ToDateTime() : null;
+                DateTime? nextClearAt = doc.TryGetValue("nextClearAt", out Timestamp nextTs) ? nextTs.ToDateTime() : null;
+
+                entriesByUid.TryGetValue(doc.Id, out var entries);
+
+                items.Add(new ReportedAccountHistoryItem
+                {
+                    Uid = uid,
+                    UserName = userName,
+                    UserEmail = userEmail,
+                    AccountStatus = accountStatus,
+                    TotalReportsInYear = totalInYear,
+                    PostReportsCount = postCount,
+                    CommentReportsCount = commentCount,
+                    AccountReportsCount = accountCount,
+                    LastReportedAt = lastReportedAt,
+                    CycleStartedAt = cycleStartedAt,
+                    NextClearAt = nextClearAt,
+                    IsFrequentlyReported = totalInYear >= threshold,
+                    HistoryEntries = entries ?? new List<ReportedAccountHistoryEntry>()
+                });
+            }
+
+            return items
+                .OrderByDescending(i => i.TotalReportsInYear)
+                .ThenByDescending(i => i.LastReportedAt ?? DateTime.MinValue)
+                .ToList();
+        }
+
+        // =========================================================
+        // ADMIN MODERATION ACTIONS
+        // =========================================================
+
+        public async Task UpdateReportStatusAsync(string reportId, string status)
+        {
+            if (string.IsNullOrWhiteSpace(reportId))
+                throw new ArgumentException("ReportId is required.", nameof(reportId));
+
+            string normalizedStatus = ModerationConstants.Normalize(status);
+            if (!ModerationConstants.AllowedReportStatuses.Contains(normalizedStatus))
+                throw new ArgumentException("Invalid report status.", nameof(status));
+
+            DocumentReference docRef = _firestore.Collection(ReportsCollection).Document(reportId);
+            DocumentSnapshot snap = await docRef.GetSnapshotAsync();
+            if (!snap.Exists)
+                return;
+
+            // When resolving or dismissing, close all active reports pointing to the same target.
+            if ((normalizedStatus == ModerationConstants.StatusResolved ||
+                 normalizedStatus == ModerationConstants.StatusDismissed) &&
+                snap.TryGetValue("targetId", out string targetId) &&
+                snap.TryGetValue("targetType", out string targetType) &&
+                !string.IsNullOrEmpty(targetId) &&
+                !string.IsNullOrEmpty(targetType))
+            {
+                await MarkTargetReportsStatusAsync(targetId, targetType, normalizedStatus, onlyActive: true);
+            }
+
+            await docRef.UpdateAsync("status", normalizedStatus);
+        }
+
+        /// <summary>
+        /// Admin កំណត់ស្ថានភាព Account៖ "disabled", "warning" (ផ្ញើ Notification ប៉ុណ្ណោះ), ឬ "active"
+        /// </summary>
+        public async Task SetAccountStatusAsync(
+            string uid,
+            string status,
+            bool sendNotification = true,
+            string? reportId = null,
+            bool resolveRelatedReports = true)
+        {
+            if (string.IsNullOrWhiteSpace(uid))
+                throw new ArgumentException("Uid is required.", nameof(uid));
+
+            string normalizedStatus = ModerationConstants.Normalize(status);
+            if (!ModerationConstants.AllowedAccountStatuses.Contains(normalizedStatus))
+                throw new ArgumentException("Invalid account status.", nameof(status));
+
+            DocumentReference userRef = _firestore.Collection(UsersCollection).Document(uid);
+            DocumentSnapshot snap = await userRef.GetSnapshotAsync();
+
+            if (normalizedStatus != ModerationConstants.AccountWarning)
+            {
+                if (snap.Exists)
+                {
+                    await userRef.UpdateAsync("accountStatus", normalizedStatus);
+                }
+
+                await SyncReportedUserAccountStatusAsync(uid, normalizedStatus);
+            }
+
+            if (sendNotification && snap.Exists)
+            {
+                if (normalizedStatus == ModerationConstants.AccountActive)
+                {
+                    await SendUserNotificationAsync(
+                        uid,
+                        "Account Restored",
+                        "Your account has been reviewed by an admin and restored to active.",
+                        "account_active",
+                        uid);
+                }
+                else if (normalizedStatus == ModerationConstants.AccountWarning)
+                {
+                    var (warnTitle, warnMessage, warnType, warnTargetId, warnPostId, warnCommentId) =
+                        await BuildWarningNotificationDetailsAsync(uid, reportId);
+
+                    await SendUserNotificationAsync(
+                        uid: uid,
+                        title: warnTitle,
+                        message: warnMessage,
+                        type: warnType,
+                        targetId: warnTargetId,
+                        postId: warnPostId,
+                        commentId: warnCommentId);
+                }
+                else if (normalizedStatus == ModerationConstants.AccountDisabled)
+                {
+                    await SendUserNotificationAsync(
+                        uid,
+                        "Account Disabled",
+                        "Your account has been disabled by an admin due to repeated violations or reports.",
+                        "account_disabled",
+                        uid);
+                }
+            }
+
+            if (resolveRelatedReports)
+            {
+                await MarkTargetReportsStatusAsync(uid, ModerationConstants.TargetAccount, ModerationConstants.StatusResolved, onlyActive: true);
+                if (!string.IsNullOrWhiteSpace(reportId))
+                {
+                    await MarkSpecificReportResolvedAsync(reportId);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Admin សម្រេចចិត្តលុប Account ចោលជាស្ថាពរ (Firestore + Firebase Authentication)
+        /// </summary>
+        public async Task DeleteAccountAsync(string uid, string? reportId = null)
+        {
+            if (string.IsNullOrWhiteSpace(uid))
+                throw new ArgumentException("Uid is required.", nameof(uid));
+
+            DocumentReference userRef = _firestore.Collection(UsersCollection).Document(uid);
+            DocumentSnapshot snap = await userRef.GetSnapshotAsync();
+            if (snap.Exists)
+            {
+                await userRef.DeleteAsync();
+            }
+
+            await SyncReportedUserAccountStatusAsync(uid, ModerationConstants.AccountDeleted);
+
+            // លុបចេញពី Firebase Authentication ផងដែរ (មិនឱ្យបង្ក error ប្រសិនបើមិនមានក្នុង Auth)
+            if (FirebaseApp.DefaultInstance != null)
+            {
+                try
+                {
+                    await FirebaseAuth.DefaultInstance.DeleteUserAsync(uid);
+                }
+                catch (FirebaseAuthException ex) when (ex.AuthErrorCode == AuthErrorCode.UserNotFound)
+                {
+                    _logger.LogInformation("Firebase Auth user {Uid} was already absent.", uid);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to delete Firebase Auth user {Uid}.", uid);
+                }
+            }
+
+            await MarkTargetReportsStatusAsync(uid, ModerationConstants.TargetAccount, ModerationConstants.StatusResolved, onlyActive: true);
+            await MarkAuthorReportsResolvedAsync(uid);
+
+            if (!string.IsNullOrWhiteSpace(reportId))
+            {
+                await MarkSpecificReportResolvedAsync(reportId);
+            }
+        }
+
+        // =========================================================
+        // CONTENT DELETION & AUTHOR RESOLUTION HELPERS
+        // =========================================================
+
+        public async Task<bool> DeleteReportedContentAsync(
+            string targetId,
+            string targetType,
+            string? parentPostId = null,
+            string? knownAuthorUid = null)
+        {
+            if (string.IsNullOrWhiteSpace(targetId))
+                throw new ArgumentException("TargetId is required.", nameof(targetId));
+
+            string normalizedType = ModerationConstants.Normalize(targetType);
+            string? authorUid = !string.IsNullOrWhiteSpace(knownAuthorUid)
+                ? knownAuthorUid
+                : await ResolveAccountUidAsync(targetId, normalizedType, parentPostId);
+
+            bool deleted = false;
+            if (normalizedType == ModerationConstants.TargetPost)
+            {
+                deleted = await DeletePostAsync(targetId);
+            }
+            else if (normalizedType == ModerationConstants.TargetComment)
+            {
+                deleted = await DeleteCommentAsync(targetId, parentPostId);
+            }
+
+            // Close all active reports on this content target regardless of whether it was already removed
+            await MarkTargetReportsStatusAsync(targetId, normalizedType, ModerationConstants.StatusResolved, onlyActive: true);
+
+            if (deleted && !string.IsNullOrEmpty(authorUid))
+            {
+                string title = normalizedType == ModerationConstants.TargetPost ? "Post Removed" : "Comment Removed";
+                string msg = normalizedType == ModerationConstants.TargetPost
+                    ? "Your post was removed by an admin for violating community standards."
+                    : "Your comment was removed by an admin for violating community standards.";
+
+                await SendUserNotificationAsync(
+                    uid: authorUid,
+                    title: title,
+                    message: msg,
+                    type: normalizedType == ModerationConstants.TargetPost ? "post_deleted" : "comment_deleted",
+                    targetId: targetId);
+            }
+
+            return deleted;
+        }
+
+        private async Task<bool> DeleteCommentAsync(string commentId, string? parentPostId)
+        {
+            if (!string.IsNullOrEmpty(parentPostId))
+            {
+                DocumentReference docRef = _firestore.Collection(PostsCollection)
+                    .Document(parentPostId)
+                    .Collection("comments")
+                    .Document(commentId);
+
+                DocumentSnapshot snap = await docRef.GetSnapshotAsync();
+                if (snap.Exists)
+                {
+                    await docRef.DeleteAsync();
+                    InvalidateCommentGroupCache();
+                    return true;
+                }
+            }
+
+            DocumentReference rootCommentRef = _firestore.Collection("comments").Document(commentId);
+            DocumentSnapshot rootSnap = await rootCommentRef.GetSnapshotAsync();
+            if (rootSnap.Exists)
+            {
+                await rootCommentRef.DeleteAsync();
+                InvalidateCommentGroupCache();
+                return true;
+            }
+
+            try
+            {
+                Query commentQuery = _firestore.CollectionGroup("comments")
+                    .WhereEqualTo("id", commentId)
+                    .Limit(1);
+
+                QuerySnapshot commentSnapshot = await commentQuery.GetSnapshotAsync();
+                foreach (DocumentSnapshot commentDoc in commentSnapshot.Documents)
+                {
+                    await commentDoc.Reference.DeleteAsync();
+                    InvalidateCommentGroupCache();
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "CollectionGroup comment deletion fallback failed for comment {CommentId}.", commentId);
+            }
+
+            // Final fallback: locate document by ID across CollectionGroup("comments")
+            var cache = await GetOrLoadCommentGroupCacheAsync();
+            if (cache.TryGetValue(commentId, out DocumentSnapshot? foundSnap) && foundSnap.Exists)
+            {
+                await foundSnap.Reference.DeleteAsync();
+                InvalidateCommentGroupCache();
+                return true;
+            }
+
+            return false;
+        }
+
+        private async Task<bool> DeletePostAsync(string postId)
+        {
+            DocumentReference postRef = _firestore.Collection(PostsCollection).Document(postId);
+            DocumentSnapshot postSnap = await postRef.GetSnapshotAsync();
+            if (!postSnap.Exists)
+                return false;
+
+            await DeleteCollectionInBatchesAsync(postRef.Collection("comments"));
+            await postRef.DeleteAsync();
+            return true;
+        }
+
+        private async Task DeleteCollectionInBatchesAsync(CollectionReference collection)
+        {
+            while (true)
+            {
+                QuerySnapshot snap = await collection.Limit(FirestoreBatchChunkSize).GetSnapshotAsync();
+                if (snap.Count == 0)
+                    break;
+
+                WriteBatch batch = _firestore.StartBatch();
+                foreach (DocumentSnapshot doc in snap.Documents)
+                {
+                    batch.Delete(doc.Reference);
+                }
+                await batch.CommitAsync();
+
+                if (snap.Count < FirestoreBatchChunkSize)
+                    break;
+            }
+        }
+
+        private async Task MarkTargetReportsStatusAsync(string targetId, string targetType, string newStatus, bool onlyActive = false)
+        {
+            string normalizedType = ModerationConstants.Normalize(targetType);
+            QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
+                .WhereEqualTo("targetId", targetId)
+                .WhereEqualTo("targetType", normalizedType)
+                .GetSnapshotAsync();
+
+            var docsToUpdate = snap.Documents.Where(doc =>
+            {
+                if (!onlyActive)
+                    return true;
+
+                string status = doc.TryGetValue("status", out string s)
+                    ? ModerationConstants.Normalize(s)
+                    : ModerationConstants.StatusPending;
+                return ModerationConstants.ActiveReportStatuses.Contains(status);
+            }).ToList();
+
+            await UpdateStatusInBatchesAsync(docsToUpdate, newStatus);
+        }
+
+        private async Task MarkAuthorReportsResolvedAsync(string authorUid)
+        {
+            QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
+                .WhereEqualTo("targetAuthorId", authorUid)
+                .GetSnapshotAsync();
+
+            var activeDocs = snap.Documents.Where(doc =>
+            {
                 string status = doc.TryGetValue("status", out string s)
                     ? ModerationConstants.Normalize(s)
                     : ModerationConstants.StatusPending;
@@ -2130,5 +1966,4 @@ namespace EduNestAdmin.Services
             };
         }
     }
->>>>>>> 157dc781041b6af001c70477013b4f23f859c2d0
 }
