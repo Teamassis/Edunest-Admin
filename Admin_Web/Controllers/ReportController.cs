@@ -4,10 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using EduNestAdmin.Models;
 using EduNestAdmin.Services;
-using Microsoft.AspNetCore.Authorization;
-
-namespace EduNestAdmin.Controllers{
 using Google.Cloud.Firestore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 
