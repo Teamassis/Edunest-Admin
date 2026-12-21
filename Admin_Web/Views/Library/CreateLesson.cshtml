@@ -8,8 +8,18 @@
 
     List<string> existingGenerations = ViewBag.ExistingGenerations ?? new List<string>();
     List<string> existingTypes = ViewBag.ExistingTypes ?? new List<string>();
+    List<string> existingSubjects = ViewBag.ExistingSubjects ?? new List<string>();
 
     const string AddNewValue = "__new__";
+
+    string currentGeneration = Model?.Generation ?? "All Generations";
+    string currentType = Model?.Type ?? (existingTypes.FirstOrDefault() ?? "");
+
+    bool generationIsKnown = string.IsNullOrWhiteSpace(currentGeneration) || existingGenerations.Contains(currentGeneration);
+    bool typeIsKnown = string.IsNullOrWhiteSpace(currentType) || existingTypes.Contains(currentType);
+
+    string FormatGenLabel(string? g) =>
+        string.IsNullOrWhiteSpace(g) ? "All Generations" : g.Trim();
 }
 
 <div class="form-page-header">
@@ -29,38 +39,58 @@
           enctype="multipart/form-data"
           onsubmit="return prepareSubmit();">
 
+        <input type="hidden" name="Department" value="@categoryName" />
+
         <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
-        <!-- TITLE (full width) -->
+        <!-- TITLE -->
         <div class="mb-3">
             <label asp-for="Title" class="upload-label">Document Title</label>
 
             <input asp-for="Title"
                    class="form-control"
-                   placeholder="e.g. Advanced System Architecture" />
+                   placeholder="e.g. System Analysis and Design" />
 
             <span asp-validation-for="Title" class="text-danger"></span>
-
-            <small class="text-muted d-block mt-1">
-                ចំណងជើងនេះនឹងបង្ហាញនៅក្នុងបញ្ជីមេរៀនរបស់និស្សិត សូមដាក់ឲ្យច្បាស់លាស់។
-            </small>
         </div>
 
         <div class="row g-3 mb-1">
 
+            <!-- SUBJECT NAME -->
+            <div class="col-md-6">
+                <label asp-for="SubjectName" class="upload-label">Subject Name</label>
+                <input asp-for="SubjectName" class="form-control" list="subjectSuggestions"
+                       placeholder="e.g. SAD, Software Engineering" />
+                <datalist id="subjectSuggestions">
+                    @foreach (var s in existingSubjects)
+                    {
+                        <option value="@s"></option>
+                    }
+                </datalist>
+                <span asp-validation-for="SubjectName" class="text-danger"></span>
+            </div>
+
+            <!-- AUTHOR -->
+            <div class="col-md-6">
+                <label asp-for="Author" class="upload-label">Author / Group (optional)</label>
+                <input asp-for="Author" class="form-control" placeholder="e.g. SOU SOPHEAP / Group 4" />
+                <span asp-validation-for="Author" class="text-danger"></span>
+            </div>
+
             <!-- GENERATION -->
             <div class="col-md-6">
-                <label class="upload-label">Generation Batch (optional)</label>
+                <label class="upload-label">Generation Batch</label>
 
                 @if (existingGenerations.Count > 0)
                 {
                     <select id="generationSelect" class="form-select">
-                        <option value="">No generation</option>
                         @foreach (var g in existingGenerations)
                         {
-                            <option value="@g">Generation @g</option>
+                            <option value="@g" selected="@(g == currentGeneration)">@FormatGenLabel(g)</option>
                         }
-                        <option value="@AddNewValue">✏️ Add New...</option>
+                        <option value="@AddNewValue" selected="@(!generationIsKnown)">
+                            ✏️ Add New...
+                        </option>
                     </select>
                 }
                 else
@@ -73,8 +103,9 @@
                 <input type="text"
                        id="generationNewInput"
                        class="form-control mt-2"
-                       placeholder="Example: ជំនាន់ទី19, Grade 10..."
-                       style="@(existingGenerations.Count > 0 ? "display:none" : "")" />
+                       placeholder="e.g. Gen 22"
+                       value="@(!generationIsKnown ? currentGeneration : "")"
+                       style="@(!generationIsKnown ? "" : "display:none")" />
 
                 <input asp-for="Generation" type="hidden" id="generationHidden" />
 
@@ -83,16 +114,18 @@
 
             <!-- TYPE -->
             <div class="col-md-6">
-                <label class="upload-label">Category Type</label>
+                <label class="upload-label">Document Type</label>
 
                 @if (existingTypes.Count > 0)
                 {
                     <select id="typeSelect" class="form-select">
                         @foreach (var t in existingTypes)
                         {
-                            <option value="@t">@t</option>
+                            <option value="@t" selected="@(t == currentType)">@t</option>
                         }
-                        <option value="@AddNewValue">✏️ Add New...</option>
+                        <option value="@AddNewValue" selected="@(!typeIsKnown)">
+                            ✏️ Add New...
+                        </option>
                     </select>
                 }
                 else
@@ -105,8 +138,9 @@
                 <input type="text"
                        id="typeNewInput"
                        class="form-control mt-2"
-                       placeholder="Example: Book, Slide, Exercise..."
-                       style="@(existingTypes.Count > 0 ? "display:none" : "")" />
+                       placeholder="e.g. Textbook/Slide, Thesis Book"
+                       value="@(!typeIsKnown ? currentType : "")"
+                       style="@(!typeIsKnown ? "" : "display:none")" />
 
                 <input asp-for="Type" type="hidden" id="typeHidden" />
 
@@ -114,25 +148,16 @@
             </div>
 
             <!-- FORMAT -->
-            <div class="col-md-6">
+            <div class="col-12">
                 <label asp-for="LessonType" class="upload-label">Format</label>
 
                 <select asp-for="LessonType" class="form-select" id="lessonType">
-                    <option value="Text">Text</option>
-                    <option value="Image">Image</option>
                     <option value="PDF">PDF</option>
+                    <option value="Image">Image</option>
+                    <option value="Text">Text</option>
                 </select>
 
                 <span asp-validation-for="LessonType" class="text-danger"></span>
-            </div>
-
-            <!-- AUTHOR (optional) -->
-            <div class="col-md-6">
-                <label asp-for="Author" class="upload-label">Author / Contributor (optional)</label>
-
-                <input asp-for="Author" class="form-control" placeholder="e.g. Dr. Alan Turing" />
-
-                <span asp-validation-for="Author" class="text-danger"></span>
             </div>
         </div>
 
@@ -148,8 +173,8 @@
             <span asp-validation-for="DetailText" class="text-danger"></span>
         </div>
 
-        <!-- Image (dropzone, several images allowed) -->
-        <div class="mb-3" id="imageSection">
+        <!-- Image -->
+        <div class="mb-3 mt-2" id="imageSection">
             <label class="upload-label">Select Images (you can add several)</label>
 
             <label class="upload-dropzone" id="dropzoneImageLabel">
@@ -170,8 +195,8 @@
             <span asp-validation-for="UploadImages" class="text-danger"></span>
         </div>
 
-        <!-- PDF (dropzone) -->
-        <div class="mb-3" id="pdfSection">
+        <!-- PDF -->
+        <div class="mb-3 mt-2" id="pdfSection">
             <label class="upload-label">Select PDF File</label>
 
             <label class="upload-dropzone" id="dropzonePdfLabel">
@@ -204,15 +229,12 @@
 
 </div>
 
-
 @section Scripts {
-
     @{
         await Html.RenderPartialAsync("_ValidationScriptsPartial");
     }
 
     <script>
-
         const ADD_NEW_VALUE = "@AddNewValue";
 
         function updateDropzoneText(input, textElId) {
@@ -231,10 +253,7 @@
             if (!titleInput || titleInput.value.trim() !== "") return;
             if (!input.files || input.files.length === 0) return;
 
-            let name = input.files[0].name;
-            name = name.replace(/\.[^/.]+$/, "");
-            name = name.replace(/[_-]+/g, " ").trim();
-
+            let name = input.files[0].name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim();
             titleInput.value = name;
         }
 
@@ -246,8 +265,12 @@
 
             const defaultText = text ? text.textContent : "";
             let files = [];
+            let objectUrls = [];
 
             function sync() {
+                objectUrls.forEach(u => URL.revokeObjectURL(u));
+                objectUrls = [];
+
                 const dt = new DataTransfer();
                 files.forEach(f => dt.items.add(f));
                 input.files = dt.files;
@@ -257,8 +280,11 @@
                     const item = document.createElement("div");
                     item.className = "image-thumb";
 
+                    const url = URL.createObjectURL(file);
+                    objectUrls.push(url);
+
                     const img = document.createElement("img");
-                    img.src = URL.createObjectURL(file);
+                    img.src = url;
                     img.alt = file.name;
 
                     const remove = document.createElement("button");
@@ -293,7 +319,6 @@
         }
 
         function wireDropdownAddNew(selectId, textId, hiddenId) {
-
             const select = document.getElementById(selectId);
             const text = document.getElementById(textId);
             const hidden = document.getElementById(hiddenId);
@@ -307,15 +332,11 @@
             select.addEventListener("change", refresh);
             text.addEventListener("input", refresh);
             refresh();
-
             return refresh;
         }
 
-        const refreshGeneration =
-            wireDropdownAddNew("generationSelect", "generationNewInput", "generationHidden");
-
-        const refreshType =
-            wireDropdownAddNew("typeSelect", "typeNewInput", "typeHidden");
+        const refreshGeneration = wireDropdownAddNew("generationSelect", "generationNewInput", "generationHidden");
+        const refreshType = wireDropdownAddNew("typeSelect", "typeNewInput", "typeHidden");
 
         function prepareSubmit() {
             refreshGeneration();
@@ -344,13 +365,8 @@
             setFileEnabled("UploadFilePdf",   type === "PDF");
         }
 
-        document
-            .getElementById("lessonType")
-            .addEventListener("change", updateLessonTypeUI);
-
+        document.getElementById("lessonType").addEventListener("change", updateLessonTypeUI);
         wireImagePicker("UploadFileImage", "imagePreview", "dropzoneImageText");
-
         updateLessonTypeUI();
-
     </script>
 }

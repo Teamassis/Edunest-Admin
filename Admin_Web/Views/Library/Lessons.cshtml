@@ -11,10 +11,16 @@
 
     List<string> existingGenerations = ViewBag.ExistingGenerations ?? new List<string>();
     List<string> existingTypes = ViewBag.ExistingTypes ?? new List<string>();
+    List<string> existingSubjects = ViewBag.ExistingSubjects ?? new List<string>();
+
+    List<string> managedGenerations = ViewBag.ManagedGenerations ?? new List<string>();
+    List<string> managedTypes = ViewBag.ManagedTypes ?? new List<string>();
 
     const string AddNewValue = "__new__";
 
-    // Small helper for a colored icon per format
+    string FormatGenLabel(string? g) =>
+        string.IsNullOrWhiteSpace(g) ? "All Generations" : g.Trim();
+
     (string bg, string fg, string icon) FormatStyle(string lessonType) => lessonType switch
     {
         "PDF" => ("#eaf1fd", "#3b6fd6", "📄"),
@@ -22,8 +28,6 @@
         _ => ("#eafaf1", "#2e9e5b", "📝"),
     };
 
-    // Returns the images already saved on a lesson. Falls back to the old
-    // single-URL fields so lessons saved before multi-image support still show.
     List<string> GetCurrentImages(EduNestAdmin.Models.LessonViewModel l)
     {
         var list = (l.ExistingImageUrls ?? new List<string>())
@@ -47,12 +51,71 @@
     }
 }
 
+<style>
+    .doc-badges-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .doc-type-pill {
+        background: #ede9fe;
+        color: #5b47fb;
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+        line-height: 1.45;
+    }
+    .doc-gen-pill {
+        background: #f1f5f9;
+        color: #475569;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        line-height: 1.45;
+    }
+    .doc-title {
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+        margin-top: 4px;
+        margin-bottom: 6px;
+    }
+    .doc-subject-line, .doc-author-line {
+        font-size: 0.85rem;
+        color: #64748b;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+    }
+    .doc-subject-line strong, .doc-author-line strong {
+        color: #334155;
+        font-weight: 600;
+    }
+</style>
+
+@if (TempData["SuccessMessage"] != null)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        @TempData["SuccessMessage"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+@if (TempData["ErrorMessage"] != null)
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        @TempData["ErrorMessage"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+
+<!-- ============ HEADER (unchanged) ============ -->
 <div class="page-header">
     <h1 class="page-title">Hierarchical Department Library</h1>
     <p class="page-subtitle">Multi-department books, slides, and Gen repositories</p>
 </div>
 
-<!-- ============ DEPARTMENT TABS ============ -->
+<!-- ============ DEPARTMENT TABS (unchanged) ============ -->
 <div class="dept-tabs">
     @foreach (var lib in allLibraries)
     {
@@ -63,18 +126,18 @@
     }
 </div>
 
-<!-- ============ TOOLBAR: generation tabs + search/filter/add ============ -->
+<!-- ============ TOOLBAR (unchanged) ============ -->
 <div class="lib-toolbar">
     <div class="gen-tabs" id="genTabs">
         <button type="button" class="gen-tab active" data-gen="">All Generations</button>
-        @foreach (var g in existingGenerations)
+        @foreach (var g in existingGenerations.Where(x => !string.Equals(x, "All Generations", StringComparison.OrdinalIgnoreCase)))
         {
-            <button type="button" class="gen-tab" data-gen="@g">Generation @g</button>
+            <button type="button" class="gen-tab" data-gen="@g">@FormatGenLabel(g)</button>
         }
     </div>
 
     <div class="lib-filters">
-        <input type="text" id="searchBox" class="lib-search" placeholder="Search title or author..." />
+        <input type="text" id="searchBox" class="lib-search" placeholder="Search title, subject, author..." />
 
         <select id="typeFilter" class="lib-type-select">
             <option value="">All Types</option>
@@ -94,11 +157,11 @@
     </div>
 </div>
 
-<p class="lib-showing" id="showingText">
-    Showing @categoryName • @(Model?.Count ?? 0) documents
+<!-- ============ DOCUMENT COUNT & GRID ============ -->
+<p class="lib-showing" id="showingText" data-category="@categoryName">
+    Showing <strong class="text-dark">@(Model?.Count ?? 0)</strong> documents in <strong class="text-dark">@categoryName</strong>
 </p>
 
-<!-- ============ DOCUMENT GRID ============ -->
 @if (Model == null || !Model.Any())
 {
     <div class="lib-empty">
@@ -118,28 +181,33 @@ else
             var (bg, fg, icon) = FormatStyle(lesson.LessonType ?? "");
 
             var displayTitle = !string.IsNullOrWhiteSpace(lesson.Title)
-            ? lesson.Title
-            : (lesson.Type ?? "Untitled");
+                ? lesson.Title
+                : (lesson.Type ?? "Untitled");
 
-            var metaLine = string.IsNullOrWhiteSpace(lesson.FileSizeLabel)
-            ? (lesson.Type ?? "").ToUpper()
-            : $"{(lesson.Type ?? "").ToUpper()} • {lesson.FileSizeLabel}";
+            var genLabel = FormatGenLabel(lesson.Generation);
 
             var addedLabel = lesson.CreatedAt.HasValue
-            ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
-            : "-";
+                ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
+                : "-";
 
             var cardImages = lesson.LessonType == "Image"
-            ? GetCurrentImages(lesson)
-            : new List<string>();
+                ? GetCurrentImages(lesson)
+                : new List<string>();
 
             <div class="doc-card"
-                 data-generation="@lesson.Generation"
+                 data-generation="@(string.IsNullOrWhiteSpace(lesson.Generation) ? "All Generations" : lesson.Generation)"
                  data-type="@lesson.Type"
-                 data-search="@($"{displayTitle} {lesson.Author}".ToLowerInvariant())">
+                 data-search="@($"{displayTitle} {lesson.SubjectName} {lesson.Author} {lesson.Type} {genLabel}".ToLowerInvariant())">
 
                 <div class="doc-card-top">
-                    <div class="doc-icon" style="background:@bg;color:@fg;">@icon</div>
+                    <div class="doc-badges-row">
+                        <div class="doc-icon" style="background:@bg;color:@fg;">@icon</div>
+                        @if (!string.IsNullOrWhiteSpace(lesson.Type))
+                        {
+                            <span class="doc-type-pill">@lesson.Type</span>
+                        }
+                        <span class="doc-gen-pill">@genLabel</span>
+                    </div>
 
                     <div class="doc-quick-actions">
                         <button type="button" class="doc-icon-btn" title="Edit"
@@ -159,12 +227,16 @@ else
                     </div>
                 </div>
 
-                <div class="doc-meta">@metaLine</div>
                 <div class="doc-title">@displayTitle</div>
+
+                @if (!string.IsNullOrWhiteSpace(lesson.SubjectName))
+                {
+                    <div class="doc-subject-line">Subject: <strong>@lesson.SubjectName</strong></div>
+                }
 
                 @if (!string.IsNullOrWhiteSpace(lesson.Author))
                 {
-                    <div class="doc-author">Author / Contributor: @lesson.Author</div>
+                    <div class="doc-author-line">Author / Group: <strong>@lesson.Author</strong></div>
                 }
 
                 <div class="doc-footer">
@@ -193,69 +265,107 @@ else
     </div>
 }
 
-
 <!-- =========================================================
-     MANAGE CATEGORIES MODAL (fix typos in Generation / Type)
+     MANAGE CATEGORIES MODAL (Add / Edit / Delete dynamically)
 ========================================================== -->
 <div class="modal fade" id="manageCategoriesModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content upload-modal-content">
 
             <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title">⚙️ Manage Generations &amp; Types</h5>
+                <h5 class="modal-title">⚙️ Manage Generations &amp; Document Types</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
 
-            <div class="modal-body pt-2">
+            <div class="modal-body pt-3">
 
+                <!-- GENERATIONS -->
                 <div class="mb-4">
                     <div class="upload-label mb-2">Generation Batches</div>
 
-                    @if (existingGenerations.Any())
+                    <form asp-action="AddGeneration" asp-route-subjectId="@subjectId"
+                          method="post" class="d-flex gap-2 mb-3">
+                        @Html.AntiForgeryToken()
+                        <input type="text" name="newValue" class="form-control form-control-sm"
+                               placeholder="Add new generation (e.g. Gen 22)" required />
+                        <button type="submit" class="btn btn-sm btn-primary text-nowrap">+ Add</button>
+                    </form>
+
+                    @if (managedGenerations.Any())
                     {
-                        @foreach (var g in existingGenerations)
+                        @foreach (var g in managedGenerations)
                         {
-                            <form asp-action="RenameGeneration" asp-route-subjectId="@subjectId"
-                                  method="post" class="manage-row">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="oldValue" value="@g" />
-                                <input type="text" name="newValue" value="@g" class="form-control form-control-sm" />
-                                <button type="submit" class="btn-manage-save">Save</button>
-                            </form>
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <form asp-action="RenameGeneration" asp-route-subjectId="@subjectId"
+                                      method="post" class="d-flex align-items-center gap-2 flex-grow-1 mb-0">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="oldValue" value="@g" />
+                                    <input type="text" name="newValue" value="@g" class="form-control form-control-sm" required />
+                                    <button type="submit" class="btn-manage-save">Save</button>
+                                </form>
+
+                                <form asp-action="DeleteGeneration" asp-route-subjectId="@subjectId"
+                                      method="post" class="mb-0"
+                                      onsubmit="return confirm('Remove this generation from options?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="value" value="@g" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">✕</button>
+                                </form>
+                            </div>
                         }
                     }
                     else
                     {
-                        <p class="text-muted small mb-0">No generations yet.</p>
+                        <p class="text-muted small mb-0">No generations yet. Add one above.</p>
                     }
                 </div>
 
-                <div>
-                    <div class="upload-label mb-2">Category Types</div>
+                <hr />
 
-                    @if (existingTypes.Any())
+                <!-- DOCUMENT TYPES -->
+                <div>
+                    <div class="upload-label mb-2">Document Types</div>
+
+                    <form asp-action="AddType" asp-route-subjectId="@subjectId"
+                          method="post" class="d-flex gap-2 mb-3">
+                        @Html.AntiForgeryToken()
+                        <input type="text" name="newValue" class="form-control form-control-sm"
+                               placeholder="Add new document type (e.g. Lab Sheet)" required />
+                        <button type="submit" class="btn btn-sm btn-primary text-nowrap">+ Add</button>
+                    </form>
+
+                    @if (managedTypes.Any())
                     {
-                        @foreach (var t in existingTypes)
+                        @foreach (var t in managedTypes)
                         {
-                            <form asp-action="RenameType" asp-route-subjectId="@subjectId"
-                                  method="post" class="manage-row">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="oldValue" value="@t" />
-                                <input type="text" name="newValue" value="@t" class="form-control form-control-sm" />
-                                <button type="submit" class="btn-manage-save">Save</button>
-                            </form>
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <form asp-action="RenameType" asp-route-subjectId="@subjectId"
+                                      method="post" class="d-flex align-items-center gap-2 flex-grow-1 mb-0">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="oldValue" value="@t" />
+                                    <input type="text" name="newValue" value="@t" class="form-control form-control-sm" required />
+                                    <button type="submit" class="btn-manage-save">Save</button>
+                                </form>
+
+                                <form asp-action="DeleteType" asp-route-subjectId="@subjectId"
+                                      method="post" class="mb-0"
+                                      onsubmit="return confirm('Remove this document type from options?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="value" value="@t" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">✕</button>
+                                </form>
+                            </div>
                         }
                     }
                     else
                     {
-                        <p class="text-muted small mb-0">No types yet.</p>
+                        <p class="text-muted small mb-0">No document types yet. Add one above.</p>
                     }
                 </div>
 
                 <p class="text-muted small mt-3 mb-0">
-                    Renaming updates every document in this department that currently uses the old value.
+                    Changes are saved in Firestore and automatically update dropdowns, filters, and existing documents.
                 </p>
-
             </div>
 
             <div class="modal-footer border-0">
@@ -266,9 +376,8 @@ else
     </div>
 </div>
 
-
 <!-- =========================================================
-     ADD LESSON MODAL (full CreateLesson fields, as a popup)
+     ADD LESSON MODAL
 ========================================================== -->
 <div class="modal fade" id="addLessonModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -278,30 +387,48 @@ else
                   method="post" enctype="multipart/form-data"
                   onsubmit="return prepareSubmit('');">
                 @Html.AntiForgeryToken()
+                <input type="hidden" name="Department" value="@categoryName" />
 
                 <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title">📄 Add Lesson</h5>
+                    <h5 class="modal-title">📄 Add Lesson / Document</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
 
                 <div class="modal-body pt-2">
+                    <div class="alert alert-danger py-2 d-none" id="modalError"></div>
 
                     <div class="mb-3">
-                        <label class="upload-label">Document Title</label>
-                        <input name="Title" class="form-control" placeholder="e.g. Advanced System Architecture" />
+                        <label class="upload-label">Document Title *</label>
+                        <input name="Title" class="form-control" placeholder="e.g. System Analysis and Design" required />
                     </div>
 
                     <div class="row g-3 mb-1">
                         <div class="col-md-6">
-                            <label class="upload-label">Generation Batch (optional)</label>
+                            <label class="upload-label">Subject Name</label>
+                            <input name="SubjectName" class="form-control" list="subjectList"
+                                   placeholder="e.g. SAD, Software Engineering" />
+                            <datalist id="subjectList">
+                                @foreach (var s in existingSubjects)
+                                {
+                                    <option value="@s"></option>
+                                }
+                            </datalist>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="upload-label">Author / Group (optional)</label>
+                            <input name="Author" class="form-control" placeholder="e.g. SOU SOPHEAP / Group 4" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="upload-label">Generation Batch</label>
 
                             @if (existingGenerations.Count > 0)
                             {
                                 <select id="generationSelect" class="form-select">
-                                    <option value="">No generation</option>
                                     @foreach (var g in existingGenerations)
                                     {
-                                        <option value="@g">Generation @g</option>
+                                        <option value="@g">@FormatGenLabel(g)</option>
                                     }
                                     <option value="@AddNewValue">✏️ Add New...</option>
                                 </select>
@@ -314,14 +441,14 @@ else
                             }
 
                             <input type="text" id="generationNewInput" class="form-control mt-2"
-                                   placeholder="Example: ជំនាន់ទី19, Grade 10..."
+                                   placeholder="e.g. Gen 22"
                                    style="@(existingGenerations.Count > 0 ? "display:none" : "")" />
 
                             <input type="hidden" name="Generation" id="generationHidden" />
                         </div>
 
                         <div class="col-md-6">
-                            <label class="upload-label">Category Type</label>
+                            <label class="upload-label">Document Type *</label>
 
                             @if (existingTypes.Count > 0)
                             {
@@ -341,34 +468,29 @@ else
                             }
 
                             <input type="text" id="typeNewInput" class="form-control mt-2"
-                                   placeholder="Example: Book, Slide, Exercise..."
+                                   placeholder="e.g. Lab Sheet, Quiz"
                                    style="@(existingTypes.Count > 0 ? "display:none" : "")" />
 
                             <input type="hidden" name="Type" id="typeHidden" />
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-12">
                             <label class="upload-label">Format</label>
                             <select name="LessonType" class="form-select" id="lessonType">
+                                <option value="PDF" selected>PDF</option>
+                                <option value="Image">Image</option>
                                 <option value="Text">Text</option>
-                                <option value="Image" selected>Image</option>
-                                <option value="PDF">PDF</option>
                             </select>
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="upload-label">Author / Contributor (optional)</label>
-                            <input name="Author" class="form-control" placeholder="e.g. Dr. Alan Turing" />
                         </div>
                     </div>
 
-                    <div class="mb-3" id="textSection">
+                    <div class="mb-3 mt-2" id="textSection">
                         <label class="upload-label">Lesson Detail</label>
                         <textarea name="DetailText" class="form-control" rows="6"
                                   placeholder="Enter lesson content..."></textarea>
                     </div>
 
-                    <div class="mb-3" id="imageSection">
+                    <div class="mb-3 mt-2" id="imageSection">
                         <label class="upload-label">Select Images (you can add several)</label>
                         <label class="upload-dropzone" id="dropzoneImageLabel">
                             <span class="upload-dropzone-icon">⬆</span>
@@ -380,7 +502,7 @@ else
                         <div id="imagePreview" class="image-preview-grid"></div>
                     </div>
 
-                    <div class="mb-3" id="pdfSection">
+                    <div class="mb-3 mt-2" id="pdfSection">
                         <label class="upload-label">Select PDF File</label>
                         <label class="upload-dropzone" id="dropzonePdfLabel">
                             <span class="upload-dropzone-icon">⬆</span>
@@ -390,7 +512,6 @@ else
                                    onchange="suggestTitleFromFile(this); updateDropzoneText(this, 'dropzonePdfText')" />
                         </label>
                     </div>
-
                 </div>
 
                 <div class="modal-footer border-0">
@@ -403,21 +524,19 @@ else
     </div>
 </div>
 
-
 <!-- =========================================================
-     EDIT LESSON MODALS (one per document, pre-filled)
+     EDIT LESSON MODALS
 ========================================================== -->
 @if (Model != null)
 {
     foreach (var lesson in Model)
     {
         string sfx = "-" + lesson.Id;
-        string currentGeneration = lesson.Generation ?? "";
+        string currentGeneration = string.IsNullOrWhiteSpace(lesson.Generation) ? "All Generations" : lesson.Generation!;
         string currentType = lesson.Type ?? "";
-        bool generationIsKnown = string.IsNullOrWhiteSpace(currentGeneration) || existingGenerations.Contains(currentGeneration);
+        bool generationIsKnown = existingGenerations.Contains(currentGeneration);
         bool typeIsKnown = existingTypes.Contains(currentType);
 
-        // Images already saved on this lesson (with fallback for old data).
         var currentImages = lesson.LessonType == "Image"
             ? GetCurrentImages(lesson)
             : new List<string>();
@@ -431,6 +550,7 @@ else
                           onsubmit="return prepareSubmit('@sfx');">
                         @Html.AntiForgeryToken()
                         <input type="hidden" name="Id" value="@lesson.Id" />
+                        <input type="hidden" name="Department" value="@categoryName" />
 
                         <div class="modal-header border-0 pb-0">
                             <h5 class="modal-title">✏️ Edit Lesson</h5>
@@ -438,23 +558,33 @@ else
                         </div>
 
                         <div class="modal-body pt-2">
+                            <div class="alert alert-danger py-2 d-none" id="modalError@(sfx)"></div>
 
                             <div class="mb-3">
-                                <label class="upload-label">Document Title</label>
-                                <input name="Title" class="form-control" value="@lesson.Title" />
+                                <label class="upload-label">Document Title *</label>
+                                <input name="Title" class="form-control" value="@lesson.Title" required />
                             </div>
 
                             <div class="row g-3 mb-1">
                                 <div class="col-md-6">
-                                    <label class="upload-label">Generation Batch (optional)</label>
+                                    <label class="upload-label">Subject Name</label>
+                                    <input name="SubjectName" class="form-control" list="subjectList" value="@lesson.SubjectName" />
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="upload-label">Author / Group (optional)</label>
+                                    <input name="Author" class="form-control" value="@lesson.Author" />
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="upload-label">Generation Batch</label>
 
                                     @if (existingGenerations.Count > 0)
                                     {
                                         <select id="generationSelect@(sfx)" class="form-select">
-                                            <option value="" selected="@(string.IsNullOrWhiteSpace(currentGeneration))">No generation</option>
                                             @foreach (var g in existingGenerations)
                                             {
-                                                <option value="@g" selected="@(g == currentGeneration)">Generation @g</option>
+                                                <option value="@g" selected="@(g == currentGeneration)">@FormatGenLabel(g)</option>
                                             }
                                             <option value="@AddNewValue" selected="@(!generationIsKnown)">✏️ Add New...</option>
                                         </select>
@@ -467,6 +597,7 @@ else
                                     }
 
                                     <input type="text" id="generationNewInput@(sfx)" class="form-control mt-2"
+                                           placeholder="e.g. Gen 22"
                                            value="@(!generationIsKnown ? currentGeneration : "")"
                                            style="@(!generationIsKnown ? "" : "display:none")" />
 
@@ -474,7 +605,7 @@ else
                                 </div>
 
                                 <div class="col-md-6">
-                                    <label class="upload-label">Category Type</label>
+                                    <label class="upload-label">Document Type *</label>
 
                                     @if (existingTypes.Count > 0)
                                     {
@@ -494,35 +625,31 @@ else
                                     }
 
                                     <input type="text" id="typeNewInput@(sfx)" class="form-control mt-2"
+                                           placeholder="e.g. Lab Sheet, Quiz"
                                            value="@(!typeIsKnown ? currentType : "")"
                                            style="@(!typeIsKnown ? "" : "display:none")" />
 
                                     <input type="hidden" name="Type" id="typeHidden@(sfx)" />
                                 </div>
 
-                                <div class="col-md-6">
+                                <div class="col-12">
                                     <label class="upload-label">Format</label>
                                     <select name="LessonType" class="form-select" id="lessonType@(sfx)">
-                                        <option value="Text" selected="@(lesson.LessonType == "Text")">Text</option>
-                                        <option value="Image" selected="@(lesson.LessonType == "Image")">Image</option>
                                         <option value="PDF" selected="@(lesson.LessonType == "PDF")">PDF</option>
+                                        <option value="Image" selected="@(lesson.LessonType == "Image")">Image</option>
+                                        <option value="Text" selected="@(lesson.LessonType == "Text")">Text</option>
                                     </select>
-                                </div>
-
-                                <div class="col-md-6">
-                                    <label class="upload-label">Author / Contributor (optional)</label>
-                                    <input name="Author" class="form-control" value="@lesson.Author" />
                                 </div>
                             </div>
 
-                            <div class="mb-3" id="textSection@(sfx)">
+                            <div class="mb-3 mt-2" id="textSection@(sfx)">
                                 <label class="upload-label">Lesson Detail</label>
                                 <textarea name="DetailText" class="form-control" rows="6">@lesson.DetailText</textarea>
                             </div>
 
                             @if (currentImages.Count > 0)
                             {
-                                <div id="currentImage@(sfx)" class="mb-3">
+                                <div id="currentImage@(sfx)" class="mb-3 mt-2">
                                     <label class="upload-label">Current Images - tick "Remove" to delete one</label>
                                     <div class="image-preview-grid">
                                         @foreach (var imageUrl in currentImages)
@@ -538,7 +665,7 @@ else
                                 </div>
                             }
 
-                            <div class="mb-3" id="imageSection@(sfx)">
+                            <div class="mb-3 mt-2" id="imageSection@(sfx)">
                                 <label class="upload-label">Add Images</label>
                                 <label class="upload-dropzone" id="dropzoneImageLabel@(sfx)">
                                     <span class="upload-dropzone-icon">⬆</span>
@@ -559,7 +686,7 @@ else
                                 </div>
                             }
 
-                            <div class="mb-3" id="pdfSection@(sfx)">
+                            <div class="mb-3 mt-2" id="pdfSection@(sfx)">
                                 <label class="upload-label">Replace PDF</label>
                                 <label class="upload-dropzone" id="dropzonePdfLabel@(sfx)">
                                     <span class="upload-dropzone-icon">⬆</span>
@@ -569,7 +696,6 @@ else
                                            onchange="updateDropzoneText(this, 'dropzonePdfText@(sfx)')" />
                                 </label>
                             </div>
-
                         </div>
 
                         <div class="modal-footer border-0">
@@ -584,16 +710,9 @@ else
     }
 }
 
-
 @section Scripts {
     <script>
         const ADD_NEW_VALUE = "__new__";
-
-        // ============================================================
-        // Generic helpers, all parameterized by a "suffix" so the
-        // same logic works for the Add modal (suffix "") and every
-        // per-document Edit modal (suffix "-{lessonId}").
-        // ============================================================
 
         function updateDropzoneText(input, textElId) {
             const el = document.getElementById(textElId);
@@ -609,9 +728,7 @@ else
             if (!titleInput || titleInput.value.trim() !== "") return;
             if (!input.files || input.files.length === 0) return;
 
-            let name = input.files[0].name;
-            name = name.replace(/\.[^/.]+$/, "");
-            name = name.replace(/[_-]+/g, " ").trim();
+            let name = input.files[0].name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim();
             titleInput.value = name;
         }
 
@@ -623,8 +740,12 @@ else
 
             const defaultText = text ? text.textContent : "";
             let files = [];
+            let objectUrls = [];
 
             function sync() {
+                objectUrls.forEach(u => URL.revokeObjectURL(u));
+                objectUrls = [];
+
                 const dt = new DataTransfer();
                 files.forEach(f => dt.items.add(f));
                 input.files = dt.files;
@@ -634,8 +755,11 @@ else
                     const item = document.createElement("div");
                     item.className = "image-thumb";
 
+                    const url = URL.createObjectURL(file);
+                    objectUrls.push(url);
+
                     const img = document.createElement("img");
-                    img.src = URL.createObjectURL(file);
+                    img.src = url;
                     img.alt = file.name;
 
                     const remove = document.createElement("button");
@@ -668,7 +792,6 @@ else
                 sync();
             });
 
-            // Cancel / X / click outside: forget the images that were not saved
             input.closest('.modal')?.addEventListener('hidden.bs.modal', () => {
                 files = [];
                 sync();
@@ -736,13 +859,15 @@ else
             document.getElementById("lessonType" + sfx)?.addEventListener("change", updateLessonTypeUI);
             updateLessonTypeUI();
 
-            // Closing the modal puts every field back to its saved value
             const typeSelect = document.getElementById("lessonType" + sfx);
             typeSelect?.closest('.modal')?.addEventListener('hidden.bs.modal', () => {
                 const form = typeSelect.closest('form');
                 form.reset();
                 refreshFns[sfx]();
                 updateLessonTypeUI();
+
+                const errBox = document.getElementById("modalError" + sfx);
+                if (errBox) { errBox.textContent = ""; errBox.classList.add("d-none"); }
 
                 const pdfText = document.getElementById("dropzonePdfText" + sfx);
                 if (pdfText?.dataset.default) pdfText.textContent = pdfText.dataset.default;
@@ -751,27 +876,55 @@ else
 
         function prepareSubmit(sfx) {
             refreshFns[sfx]?.();
+
+            const errBox = document.getElementById("modalError" + sfx);
+            const typeHidden = document.getElementById("typeHidden" + sfx);
+            const lessonType = document.getElementById("lessonType" + sfx)?.value;
+            const form = typeHidden?.closest("form");
+            const titleVal = form?.querySelector('[name="Title"]')?.value.trim() || "";
+
+            let errorMsg = "";
+            if (!titleVal) {
+                errorMsg = "Please enter a document title.";
+            } else if (!typeHidden || !typeHidden.value.trim()) {
+                errorMsg = "Please select or enter a Document Type.";
+            } else if (lessonType === "Text") {
+                const txt = form?.querySelector('[name="DetailText"]')?.value.trim() || "";
+                if (!txt) errorMsg = "Please enter lesson detail text.";
+            } else if (lessonType === "PDF" && sfx === "") {
+                const pdfInput = document.getElementById("UploadFilePdf");
+                if (!pdfInput?.files?.length) errorMsg = "Please select a PDF file.";
+            } else if (lessonType === "Image" && sfx === "") {
+                const imgInput = document.getElementById("UploadFileImage");
+                if (!imgInput?.files?.length) errorMsg = "Please select at least one image.";
+            }
+
+            if (errorMsg) {
+                if (errBox) {
+                    errBox.textContent = errorMsg;
+                    errBox.classList.remove("d-none");
+                } else {
+                    alert(errorMsg);
+                }
+                return false;
+            }
+
+            errBox?.classList.add("d-none");
             return true;
         }
 
-        // Init the Add Lesson modal
         initLessonForm("");
-
-        // Init every per-document Edit Lesson modal
         document.querySelectorAll('[id^="editLessonModal-"]').forEach(modalEl => {
-            const sfx = modalEl.id.replace("editLessonModal", "");
-            initLessonForm(sfx);
+            initLessonForm(modalEl.id.replace("editLessonModal", ""));
         });
 
-        // ============================================================
-        // Department tabs / generation tabs / search / type filter
-        // ============================================================
         (function () {
             const genTabs = document.querySelectorAll('#genTabs .gen-tab');
             const searchBox = document.getElementById('searchBox');
             const typeFilter = document.getElementById('typeFilter');
             const cards = document.querySelectorAll('#docGrid .doc-card');
             const showingText = document.getElementById('showingText');
+            const categoryName = showingText?.dataset.category || '';
 
             let activeGen = '';
 
@@ -791,7 +944,7 @@ else
                 });
 
                 if (showingText) {
-                    showingText.textContent = `Showing ${visibleCount} document${visibleCount === 1 ? '' : 's'}`;
+                    showingText.innerHTML = `Showing <strong class="text-dark">${visibleCount}</strong> document${visibleCount === 1 ? '' : 's'} in <strong class="text-dark">${categoryName}</strong>`;
                 }
             }
 

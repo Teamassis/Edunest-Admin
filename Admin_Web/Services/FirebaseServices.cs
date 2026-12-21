@@ -8,7 +8,6 @@ namespace EduNestAdmin.Services
     {
         private readonly FirestoreDb _firestore;
 
-
         // =========================================================
         // CONSTRUCTOR
         // =========================================================
@@ -21,13 +20,11 @@ namespace EduNestAdmin.Services
             var credentialPath =
                 configuration["Firebase:CredentialFilePath"];
 
-
             if (string.IsNullOrWhiteSpace(projectId))
             {
                 throw new Exception(
                     "Firebase ProjectId is missing from appsettings.json.");
             }
-
 
             if (string.IsNullOrWhiteSpace(credentialPath))
             {
@@ -35,12 +32,10 @@ namespace EduNestAdmin.Services
                     "Firebase CredentialFilePath is missing from appsettings.json.");
             }
 
-
             var fullCredentialPath =
                 Path.Combine(
                     Directory.GetCurrentDirectory(),
                     credentialPath);
-
 
             if (!File.Exists(fullCredentialPath))
             {
@@ -48,7 +43,6 @@ namespace EduNestAdmin.Services
                     "Firebase credential file was not found.",
                     fullCredentialPath);
             }
-
 
             Environment.SetEnvironmentVariable(
                 "GOOGLE_APPLICATION_CREDENTIALS",
@@ -70,10 +64,8 @@ namespace EduNestAdmin.Services
                 }.Build();
         }
 
-
         public FirestoreDb Firestore =>
             _firestore;
-
 
         // =========================================================
         // DASHBOARD COUNTS
@@ -89,7 +81,6 @@ namespace EduNestAdmin.Services
             return snapshot.Count;
         }
 
-
         public async Task<int> GetPostCount()
         {
             var snapshot =
@@ -99,7 +90,6 @@ namespace EduNestAdmin.Services
 
             return snapshot.Count;
         }
-
 
         public async Task<int> GetLibraryCount()
         {
@@ -111,9 +101,8 @@ namespace EduNestAdmin.Services
             return snapshot.Count;
         }
 
-
         // =========================================================
-        // USERS  (NEW)
+        // USERS
         // =========================================================
 
         private static UserViewModel MapUser(
@@ -192,7 +181,6 @@ namespace EduNestAdmin.Services
             };
         }
 
-
         public async Task<List<UserViewModel>> GetUsers()
         {
             QuerySnapshot snapshot =
@@ -206,7 +194,6 @@ namespace EduNestAdmin.Services
                 .OrderBy(u => u.Name)
                 .ToList();
         }
-
 
         public async Task<UserViewModel?> GetUser(
             string uid)
@@ -224,7 +211,6 @@ namespace EduNestAdmin.Services
 
             return MapUser(snapshot);
         }
-
 
         public async Task<List<UserViewModel>> SearchUsers(
             string keyword)
@@ -245,7 +231,6 @@ namespace EduNestAdmin.Services
                 .ToList();
         }
 
-
         public async Task UpdateUser(
             UserViewModel model)
         {
@@ -263,7 +248,6 @@ namespace EduNestAdmin.Services
                 SetOptions.MergeAll);
         }
 
-
         public async Task DeleteUser(
             string uid)
         {
@@ -275,9 +259,8 @@ namespace EduNestAdmin.Services
             await document.DeleteAsync();
         }
 
-
         // =========================================================
-        // FAQ  (NEW)
+        // FAQ
         // =========================================================
 
         private static string GetFaqText(
@@ -331,7 +314,6 @@ namespace EduNestAdmin.Services
                 .ToList();
         }
 
-
         public async Task<string> CreateFaq(
             FaqItem model)
         {
@@ -348,7 +330,6 @@ namespace EduNestAdmin.Services
             return document.Id;
         }
 
-
         public async Task DeleteFaq(
             string id)
         {
@@ -358,6 +339,205 @@ namespace EduNestAdmin.Services
                 .DeleteAsync();
         }
 
+        // =========================================================
+        // DYNAMIC LIBRARY SETTINGS (Generations & Document Types)
+        // Stored in Firestore: library_settings/config
+        // =========================================================
+
+        private DocumentReference LibrarySettingsDoc =>
+            _firestore.Collection("library_settings").Document("config");
+
+        public async Task<(List<string> Generations, List<string> DocumentTypes)> GetLibrarySettingsAsync()
+        {
+            DocumentSnapshot snapshot = await LibrarySettingsDoc.GetSnapshotAsync();
+
+            if (!snapshot.Exists)
+            {
+                var initialGenerations = new List<string>
+                {
+                    "Gen 18", "Gen 19", "Gen 20", "Gen 21"
+                };
+
+                var initialDocTypes = new List<string>
+                {
+                    "Textbook/Slide", "Thesis Book", "Thesis Slide", "Proposal",
+                    "Individual HW", "Group HW", "Midterm Exam", "Final Exam"
+                };
+
+                await LibrarySettingsDoc.SetAsync(new Dictionary<string, object>
+                {
+                    { "generations", initialGenerations },
+                    { "docTypes", initialDocTypes },
+                    { "updatedAt", Timestamp.GetCurrentTimestamp() }
+                });
+
+                return (initialGenerations, initialDocTypes);
+            }
+
+            var data = snapshot.ToDictionary();
+
+            List<string> ReadStringList(string key)
+            {
+                if (!data.TryGetValue(key, out var obj) || obj is not IEnumerable<object> rawList)
+                    return new List<string>();
+
+                return rawList
+                    .Select(x => x?.ToString()?.Trim() ?? "")
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+
+            return (ReadStringList("generations"), ReadStringList("docTypes"));
+        }
+
+        public async Task AddLibrarySettingItemAsync(string settingField, string value)
+        {
+            value = value?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(value)) return;
+            if (settingField == "generations" &&
+                value.Equals("All Generations", StringComparison.OrdinalIgnoreCase)) return;
+
+            var (gens, types) = await GetLibrarySettingsAsync();
+            var list = settingField == "generations" ? gens : types;
+
+            if (list.Any(x => x.Equals(value, StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            list.Add(value);
+
+            await LibrarySettingsDoc.SetAsync(new Dictionary<string, object>
+            {
+                { settingField, list },
+                { "updatedAt", Timestamp.GetCurrentTimestamp() }
+            }, SetOptions.MergeAll);
+        }
+
+        public async Task EnsureLibrarySettingValuesAsync(string? generation, string? docType)
+        {
+            var (gens, types) = await GetLibrarySettingsAsync();
+            bool changed = false;
+
+            var cleanGen = generation?.Trim() ?? "";
+            if (!string.IsNullOrWhiteSpace(cleanGen) &&
+                !cleanGen.Equals("All Generations", StringComparison.OrdinalIgnoreCase) &&
+                !gens.Any(x => x.Equals(cleanGen, StringComparison.OrdinalIgnoreCase)))
+            {
+                gens.Add(cleanGen);
+                changed = true;
+            }
+
+            var cleanType = docType?.Trim() ?? "";
+            if (!string.IsNullOrWhiteSpace(cleanType) &&
+                !types.Any(x => x.Equals(cleanType, StringComparison.OrdinalIgnoreCase)))
+            {
+                types.Add(cleanType);
+                changed = true;
+            }
+
+            if (changed)
+            {
+                await LibrarySettingsDoc.SetAsync(new Dictionary<string, object>
+                {
+                    { "generations", gens },
+                    { "docTypes", types },
+                    { "updatedAt", Timestamp.GetCurrentTimestamp() }
+                }, SetOptions.MergeAll);
+            }
+        }
+
+        public async Task DeleteLibrarySettingItemAsync(string settingField, string value)
+        {
+            value = value?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(value)) return;
+
+            var (gens, types) = await GetLibrarySettingsAsync();
+            var list = settingField == "generations" ? gens : types;
+
+            int removed = list.RemoveAll(x => x.Equals(value, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0) return;
+
+            await LibrarySettingsDoc.SetAsync(new Dictionary<string, object>
+            {
+                { settingField, list },
+                { "updatedAt", Timestamp.GetCurrentTimestamp() }
+            }, SetOptions.MergeAll);
+        }
+
+        public async Task RenameLibrarySettingItemAsync(
+            string settingField,
+            string oldValue,
+            string newValue)
+        {
+            oldValue = oldValue?.Trim() ?? "";
+            newValue = newValue?.Trim() ?? "";
+
+            if (string.IsNullOrWhiteSpace(oldValue) ||
+                string.IsNullOrWhiteSpace(newValue) ||
+                oldValue == newValue)
+            {
+                return;
+            }
+
+            // 1. Rename inside library_settings/config
+            var (gens, types) = await GetLibrarySettingsAsync();
+            var list = settingField == "generations" ? gens : types;
+
+            int idx = list.FindIndex(x => x.Equals(oldValue, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0)
+            {
+                if (list.Any(x => x.Equals(newValue, StringComparison.OrdinalIgnoreCase)))
+                    list.RemoveAt(idx);
+                else
+                    list[idx] = newValue;
+            }
+            else if (!list.Any(x => x.Equals(newValue, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Add(newValue);
+            }
+
+            await LibrarySettingsDoc.SetAsync(new Dictionary<string, object>
+            {
+                { settingField, list },
+                { "updatedAt", Timestamp.GetCurrentTimestamp() }
+            }, SetOptions.MergeAll);
+
+            // 2. Update all matching lessons across every department
+            string lessonPascalField = settingField == "generations" ? "Generation" : "Type";
+            string lessonCamelField = settingField == "generations" ? "generation" : "docType";
+
+            var libraries = await GetLibraries();
+            foreach (var lib in libraries)
+            {
+                if (string.IsNullOrWhiteSpace(lib.Id)) continue;
+
+                CollectionReference lessons = _firestore
+                    .Collection("library")
+                    .Document(lib.Id)
+                    .Collection("Lessons");
+
+                QuerySnapshot snapshot = await lessons
+                    .WhereEqualTo(lessonPascalField, oldValue)
+                    .GetSnapshotAsync();
+
+                if (snapshot.Count == 0) continue;
+
+                foreach (var chunk in snapshot.Documents.Chunk(400))
+                {
+                    WriteBatch batch = _firestore.StartBatch();
+                    foreach (DocumentSnapshot doc in chunk)
+                    {
+                        batch.Update(doc.Reference, new Dictionary<string, object>
+                        {
+                            { lessonPascalField, newValue },
+                            { lessonCamelField, newValue },
+                            { "updatedAt", Timestamp.GetCurrentTimestamp() }
+                        });
+                    }
+                    await batch.CommitAsync();
+                }
+            }
+        }
 
         // =========================================================
         // SUBJECT / LIBRARY
@@ -365,190 +545,131 @@ namespace EduNestAdmin.Services
 
         public async Task<List<LibraryViewModel>> GetLibraries()
         {
-            var result =
-                new List<LibraryViewModel>();
-
+            var result = new List<LibraryViewModel>();
 
             CollectionReference collection =
                 _firestore.Collection("library");
 
-
             QuerySnapshot snapshot =
                 await collection.GetSnapshotAsync();
 
-
-            foreach (DocumentSnapshot document
-                     in snapshot.Documents)
+            foreach (DocumentSnapshot document in snapshot.Documents)
             {
                 if (!document.Exists)
                 {
                     continue;
                 }
 
+                var data = document.ToDictionary();
 
-                var data =
-                    document.ToDictionary();
-
-
-                var library =
-                    new LibraryViewModel
-                    {
-                        Id = document.Id,
-
-                        Category =
-                            data.TryGetValue(
-                                "Category",
-                                out var categoryObj)
-                                ? categoryObj?.ToString() ?? ""
-                                : "",
-
-                        Image =
-                            data.TryGetValue(
-                                "Image",
-                                out var imageObj)
-                                ? imageObj?.ToString() ?? ""
-                                : ""
-                    };
-
-
-                result.Add(library);
+                result.Add(new LibraryViewModel
+                {
+                    Id = document.Id,
+                    Category = GetStringField(data, "Category", "department", "Department"),
+                    Image = GetStringField(data, "Image", "image", "imageUrl")
+                });
             }
-
 
             return result;
         }
 
-
-        public async Task<LibraryViewModel?> GetLibrary(
-            string id)
+        public async Task<LibraryViewModel?> GetLibrary(string id)
         {
             DocumentReference document =
                 _firestore
                     .Collection("library")
                     .Document(id);
 
-
             DocumentSnapshot snapshot =
                 await document.GetSnapshotAsync();
-
 
             if (!snapshot.Exists)
             {
                 return null;
             }
 
-
-            var data =
-                snapshot.ToDictionary();
-
+            var data = snapshot.ToDictionary();
 
             return new LibraryViewModel
             {
                 Id = snapshot.Id,
-
-                Category =
-                    data.TryGetValue(
-                        "Category",
-                        out var categoryObj)
-                        ? categoryObj?.ToString() ?? ""
-                        : "",
-
-                Image =
-                    data.TryGetValue(
-                        "Image",
-                        out var imageObj)
-                        ? imageObj?.ToString() ?? ""
-                        : ""
+                Category = GetStringField(data, "Category", "department", "Department"),
+                Image = GetStringField(data, "Image", "image", "imageUrl")
             };
         }
 
-
-        public async Task<string> CreateLibrary(
-            LibraryViewModel model)
+        public async Task<string> CreateLibrary(LibraryViewModel model)
         {
             CollectionReference collection =
                 _firestore.Collection("library");
-
 
             DocumentReference document =
                 await collection.AddAsync(
                     new Dictionary<string, object>
                     {
-                        {
-                            "Category",
-                            model.Category
-                        },
-                        {
-                            "Image",
-                            model.Image ?? ""
-                        },
-                        {
-                            "createdAt",
-                            Timestamp.GetCurrentTimestamp()
-                        },
-                        {
-                            "updatedAt",
-                            Timestamp.GetCurrentTimestamp()
-                        }
+                        { "Category", model.Category },
+                        { "department", model.Category },
+                        { "Image", model.Image ?? "" },
+                        { "createdAt", Timestamp.GetCurrentTimestamp() },
+                        { "updatedAt", Timestamp.GetCurrentTimestamp() }
                     });
-
 
             return document.Id;
         }
 
-
-        public async Task UpdateLibrary(
-            LibraryViewModel model)
+        public async Task UpdateLibrary(LibraryViewModel model)
         {
             DocumentReference document =
                 _firestore
                     .Collection("library")
-                    .Document(model.Id);
-
+                    .Document(model.Id ?? "");
 
             await document.SetAsync(
                 new Dictionary<string, object>
                 {
-                    {
-                        "Category",
-                        model.Category
-                    },
-                    {
-                        "Image",
-                        model.Image ?? ""
-                    },
-                    {
-                        "updatedAt",
-                        Timestamp.GetCurrentTimestamp()
-                    }
+                    { "Category", model.Category },
+                    { "department", model.Category },
+                    { "Image", model.Image ?? "" },
+                    { "updatedAt", Timestamp.GetCurrentTimestamp() }
                 },
                 SetOptions.MergeAll);
         }
 
-
-        public async Task DeleteLibrary(
-            string id)
+        public async Task DeleteLibrary(string id)
         {
-            DocumentReference document =
+            DocumentReference libraryDoc =
                 _firestore
                     .Collection("library")
                     .Document(id);
 
+            // Clean up all Lessons in the subcollection before deleting the parent document
+            CollectionReference lessons = libraryDoc.Collection("Lessons");
+            while (true)
+            {
+                QuerySnapshot snapshot = await lessons.Limit(400).GetSnapshotAsync();
+                if (snapshot.Count == 0)
+                {
+                    break;
+                }
 
-            await document.DeleteAsync();
+                WriteBatch batch = _firestore.StartBatch();
+                foreach (DocumentSnapshot doc in snapshot.Documents)
+                {
+                    batch.Delete(doc.Reference);
+                }
+                await batch.CommitAsync();
+            }
+
+            await libraryDoc.DeleteAsync();
         }
-
 
         // =========================================================
         // LESSONS
         // =========================================================
 
-        public async Task<List<LessonViewModel>> GetLessons(
-            string subjectId)
+        public async Task<List<LessonViewModel>> GetLessons(string subjectId)
         {
-            var result =
-                new List<LessonViewModel>();
-
+            var result = new List<LessonViewModel>();
 
             CollectionReference lessons =
                 _firestore
@@ -556,112 +677,50 @@ namespace EduNestAdmin.Services
                     .Document(subjectId)
                     .Collection("Lessons");
 
-
             QuerySnapshot snapshot =
                 await lessons.GetSnapshotAsync();
 
-
-            foreach (DocumentSnapshot document
-                     in snapshot.Documents)
+            foreach (DocumentSnapshot document in snapshot.Documents)
             {
                 if (!document.Exists)
                 {
                     continue;
                 }
 
+                var data = document.ToDictionary();
 
-                var data =
-                    document.ToDictionary();
+                long? fileSizeBytes = null;
+                if (data.TryGetValue("FileSizeBytes", out var sizeObj) && sizeObj != null)
+                {
+                    if (sizeObj is long l) fileSizeBytes = l;
+                    else if (sizeObj is int i) fileSizeBytes = i;
+                    else if (sizeObj is double d) fileSizeBytes = (long)d;
+                }
 
+                var authorVal = GetStringField(data, "Author", "authorOrGroup", "author");
+                var lessonTypeVal = GetStringField(data, "LessonType", "lessonType");
 
-                var lesson =
-                    new LessonViewModel
-                    {
-                        Id = document.Id,
+                var lesson = new LessonViewModel
+                {
+                    Id = document.Id,
+                    Title = GetStringField(data, "Title", "title"),
+                    SubjectName = GetStringField(data, "SubjectName", "subjectName"),
+                    Department = GetStringField(data, "Department", "department"),
+                    Generation = GetStringField(data, "Generation", "generation"),
+                    Type = GetStringField(data, "Type", "docType"),
+                    LessonType = string.IsNullOrWhiteSpace(lessonTypeVal) ? "Image" : lessonTypeVal,
+                    Author = string.IsNullOrWhiteSpace(authorVal) ? null : authorVal,
+                    FileSizeBytes = fileSizeBytes,
+                    CreatedAt =
+                        data.TryGetValue("createdAt", out var createdAtObj) &&
+                        createdAtObj is Timestamp createdAtTs
+                            ? createdAtTs.ToDateTime()
+                            : document.CreateTime?.ToDateTime()
+                };
 
-                        // ------------------------------------------
-                        // TITLE (existing field)
-                        //
-                        // Old documents saved before this field
-                        // existed simply won't have "Title" in
-                        // Firestore, so this falls back to "".
-                        // ------------------------------------------
-                        Title =
-                            data.TryGetValue(
-                                "Title",
-                                out var titleObj)
-                                ? titleObj?.ToString() ?? ""
-                                : "",
+                string detail = GetStringField(data, "Detail", "fileUrl");
 
-                        Generation =
-                            data.TryGetValue(
-                                "Generation",
-                                out var generationObj)
-                                ? generationObj?.ToString() ?? ""
-                                : "",
-
-                        Type =
-                            data.TryGetValue(
-                                "Type",
-                                out var typeObj)
-                                ? typeObj?.ToString() ?? ""
-                                : "",
-
-                        LessonType =
-                            data.TryGetValue(
-                                "LessonType",
-                                out var lessonTypeObj)
-                                ? lessonTypeObj?.ToString() ?? "Image"
-                                : "Image",
-
-                        // ------------------------------------------
-                        // NEW: Author (optional, may not exist on
-                        // documents created before this update).
-                        // ------------------------------------------
-                        Author =
-                            data.TryGetValue(
-                                "Author",
-                                out var authorObj)
-                                ? authorObj?.ToString()
-                                : null,
-
-                        // ------------------------------------------
-                        // NEW: FileSizeBytes (optional; only set for
-                        // documents uploaded after this update).
-                        // Firestore returns numeric fields as long.
-                        // ------------------------------------------
-                        FileSizeBytes =
-                            data.TryGetValue(
-                                "FileSizeBytes",
-                                out var sizeObj) &&
-                            sizeObj is long sizeLong
-                                ? sizeLong
-                                : null,
-
-                        // ------------------------------------------
-                        // NEW: CreatedAt, read back from the
-                        // "createdAt" Firestore Timestamp that was
-                        // already being saved on create.
-                        // ------------------------------------------
-                        CreatedAt =
-                            data.TryGetValue(
-                                "createdAt",
-                                out var createdAtObj) &&
-                            createdAtObj is Timestamp createdAtTs
-                                ? createdAtTs.ToDateTime()
-                                : null
-                    };
-
-
-                string detail =
-                    data.TryGetValue(
-                        "Detail",
-                        out var detailObj)
-                        ? detailObj?.ToString() ?? ""
-                        : "";
-
-
-                if (lesson.LessonType == "Text")
+                if (string.Equals(lesson.LessonType, "Text", StringComparison.OrdinalIgnoreCase))
                 {
                     lesson.DetailText = detail;
                 }
@@ -670,10 +729,13 @@ namespace EduNestAdmin.Services
                     lesson.ExistingDetailUrl = detail;
                 }
 
+                object? imagesObj = null;
+                if (!data.TryGetValue("ImageUrls", out imagesObj))
+                {
+                    data.TryGetValue("attachments", out imagesObj);
+                }
 
-                // All images of an Image lesson.
-                if (data.TryGetValue("ImageUrls", out var imagesObj) &&
-                    imagesObj is IEnumerable<object> images)
+                if (imagesObj is IEnumerable<object> images)
                 {
                     lesson.ExistingImageUrls = images
                         .Select(x => x?.ToString() ?? "")
@@ -681,24 +743,88 @@ namespace EduNestAdmin.Services
                         .ToList();
                 }
 
-
                 result.Add(lesson);
             }
-
 
             return result;
         }
 
-
-        // Non-image lessons get an empty list, which clears old images.
-        private static List<string> GetImageUrlsToSave(
-            LessonViewModel model)
+        private static List<string> GetImageUrlsToSave(LessonViewModel model)
         {
-            return model.LessonType == "Image"
-                ? model.ExistingImageUrls
+            return string.Equals(model.LessonType, "Image", StringComparison.OrdinalIgnoreCase)
+                ? (model.ExistingImageUrls ?? new List<string>())
                 : new List<string>();
         }
 
+        private static Dictionary<string, object> BuildLessonPayload(
+            LessonViewModel model,
+            bool isCreate)
+        {
+            string title = model.Title?.Trim() ?? "";
+            string subjectName = model.SubjectName?.Trim() ?? "";
+            string department = model.Department?.Trim() ?? "";
+            string generation = model.Generation?.Trim() ?? "";
+            string docType = model.Type?.Trim() ?? "";
+            string lessonType = model.LessonType?.Trim() ?? "PDF";
+            string detail = model.DetailText ?? model.ExistingDetailUrl ?? "";
+            string fileUrl = string.Equals(lessonType, "Text", StringComparison.OrdinalIgnoreCase)
+                ? ""
+                : (model.ExistingDetailUrl ?? model.DetailText ?? "");
+            var imageUrls = GetImageUrlsToSave(model);
+
+            var data = new Dictionary<string, object>
+            {
+                // PascalCase (Admin Web & backward compatibility)
+                { "Title", title },
+                { "SubjectName", subjectName },
+                { "Department", department },
+                { "Generation", generation },
+                { "Type", docType },
+                { "LessonType", lessonType },
+                { "Detail", detail },
+                { "ImageUrls", imageUrls },
+
+                // camelCase (Flutter User App sync)
+                { "title", title },
+                { "subjectName", subjectName },
+                { "department", department },
+                { "generation", generation },
+                { "docType", docType },
+                { "lessonType", lessonType },
+                { "fileUrl", fileUrl },
+                { "attachments", imageUrls },
+
+                { "updatedAt", Timestamp.GetCurrentTimestamp() }
+            };
+
+            if (isCreate)
+            {
+                data["createdAt"] = Timestamp.GetCurrentTimestamp();
+            }
+
+            if (!string.IsNullOrWhiteSpace(model.Author))
+            {
+                string author = model.Author.Trim();
+                data["Author"] = author;
+                data["authorOrGroup"] = author;
+            }
+            else if (!isCreate)
+            {
+                data["Author"] = FieldValue.Delete;
+                data["authorOrGroup"] = FieldValue.Delete;
+            }
+
+            if (model.FileSizeBytes.HasValue)
+            {
+                data["FileSizeBytes"] = model.FileSizeBytes.Value;
+            }
+            else if (!isCreate)
+            {
+                data["FileSizeBytes"] = FieldValue.Delete;
+            }
+
+            return data;
+        }
 
         // =========================================================
         // CREATE LESSON
@@ -714,65 +840,9 @@ namespace EduNestAdmin.Services
                     .Document(subjectId)
                     .Collection("Lessons");
 
-
-            var data = new Dictionary<string, object>
-            {
-                {
-                    "Title",
-                    model.Title ?? ""
-                },
-
-                {
-                    "Generation",
-                    model.Generation
-                },
-
-                {
-                    "Type",
-                    model.Type
-                },
-
-                {
-                    "LessonType",
-                    model.LessonType
-                },
-
-                {
-                    "Detail",
-                    model.DetailText
-                        ?? model.ExistingDetailUrl
-                        ?? ""
-                },
-
-                {
-                    "createdAt",
-                    Timestamp.GetCurrentTimestamp()
-                },
-
-                {
-                    "updatedAt",
-                    Timestamp.GetCurrentTimestamp()
-                }
-            };
-
-            // Save every image, not only the first one in "Detail".
-            data["ImageUrls"] = GetImageUrlsToSave(model);
-
-            // NEW: only write these when actually provided, so we
-            // don't clutter Firestore with empty fields.
-            if (!string.IsNullOrWhiteSpace(model.Author))
-            {
-                data["Author"] = model.Author;
-            }
-
-            if (model.FileSizeBytes.HasValue)
-            {
-                data["FileSizeBytes"] = model.FileSizeBytes.Value;
-            }
-
+            var data = BuildLessonPayload(model, isCreate: true);
             await lessons.AddAsync(data);
         }
-
 
         // =========================================================
         // UPDATE LESSON
@@ -789,64 +859,12 @@ namespace EduNestAdmin.Services
                     .Collection("Lessons")
                     .Document(model.Id ?? "");
 
-
-            var data = new Dictionary<string, object>
-            {
-                {
-                    "Title",
-                    model.Title ?? ""
-                },
-
-                {
-                    "Generation",
-                    model.Generation
-                },
-
-                {
-                    "Type",
-                    model.Type
-                },
-
-                {
-                    "LessonType",
-                    model.LessonType
-                },
-
-                {
-                    "Detail",
-                    model.DetailText
-                        ?? model.ExistingDetailUrl
-                        ?? ""
-                },
-
-                {
-                    "updatedAt",
-                    Timestamp.GetCurrentTimestamp()
-                }
-            };
-
-            // Save every image, not only the first one in "Detail".
-            data["ImageUrls"] = GetImageUrlsToSave(model);
-
-            // NEW
-            if (!string.IsNullOrWhiteSpace(model.Author))
-            {
-                data["Author"] = model.Author;
-            }
-
-            if (model.FileSizeBytes.HasValue)
-            {
-                data["FileSizeBytes"] = model.FileSizeBytes.Value;
-            }
-
+            var data = BuildLessonPayload(model, isCreate: false);
             await document.SetAsync(data, SetOptions.MergeAll);
         }
 
-
         // =========================================================
         // RENAME LESSON FIELD  (Generation / Type)
-        // Fixes typos across all lessons in one subject, e.g.
-        // "Slided" -> "Slide".
         // =========================================================
 
         public async Task RenameLessonField(
@@ -860,6 +878,8 @@ namespace EduNestAdmin.Services
                 throw new ArgumentException(
                     "Only Generation or Type can be renamed.");
             }
+
+            string syncedCamelField = fieldName == "Generation" ? "generation" : "docType";
 
             CollectionReference lessons =
                 _firestore
@@ -877,22 +897,25 @@ namespace EduNestAdmin.Services
                 return;
             }
 
-            WriteBatch batch = _firestore.StartBatch();
-
-            foreach (DocumentSnapshot document in snapshot.Documents)
+            foreach (var chunk in snapshot.Documents.Chunk(400))
             {
-                batch.Update(
-                    document.Reference,
-                    new Dictionary<string, object>
-                    {
-                        { fieldName, newValue },
-                        { "updatedAt", Timestamp.GetCurrentTimestamp() }
-                    });
+                WriteBatch batch = _firestore.StartBatch();
+
+                foreach (DocumentSnapshot document in chunk)
+                {
+                    batch.Update(
+                        document.Reference,
+                        new Dictionary<string, object>
+                        {
+                            { fieldName, newValue },
+                            { syncedCamelField, newValue },
+                            { "updatedAt", Timestamp.GetCurrentTimestamp() }
+                        });
+                }
+
+                await batch.CommitAsync();
             }
-
-            await batch.CommitAsync();
         }
-
 
         // =========================================================
         // DELETE LESSON
@@ -909,10 +932,8 @@ namespace EduNestAdmin.Services
                     .Collection("Lessons")
                     .Document(lessonId);
 
-
             await document.DeleteAsync();
         }
-
 
         // =========================================================
         // ADMIN TO-DO LIST TELEMETRY (PRIVACY-PRESERVING)
