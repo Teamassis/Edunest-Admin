@@ -5,6 +5,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Register Firebase Service
 builder.Services.AddSingleton<FirebaseService>();
 builder.Services.AddSingleton<ReportFlaggingService>();
+builder.Services.AddSingleton<ChatService>();
 
 // MVC
 builder.Services.AddControllersWithViews();

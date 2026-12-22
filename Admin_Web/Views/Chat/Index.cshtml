@@ -1,8 +1,317 @@
 ﻿@model EduNestAdmin.Models.ChatViewModel
 @{
     ViewData["Title"] = "Chat Management";
-}
-<div>
-    <h2>Hello guys!</h2>
-</div>
 
+    string Num(int value) => value.ToString("N0");
+
+    string ShortId(string id) => id.Length > 16
+        ? id.Substring(0, 6) + "…" + id.Substring(id.Length - 6)
+        : id;
+
+    string DateText(DateTime? utc) =>
+        utc.HasValue ? utc.Value.ToLocalTime().ToString("dd MMM yyyy HH:mm") : "—";
+
+    var periods = new[]
+    {
+        ("today", "Today", "Today"),
+        ("7d", "7 days", "Last 7 Days"),
+        ("30d", "30 days", "Last 30 Days"),
+        ("all", "All time", "All Time")
+    };
+
+    string periodName = periods.First(p => p.Item1 == Model.Period).Item3;
+}
+
+<link rel="stylesheet" href="~/css/chat.css" asp-append-version="true" />
+
+<div class="chat-page">
+
+    @* ===================== top bar ===================== *@
+    <div class="chat-top">
+        <div>
+            <h2 class="chat-title">Chat Management</h2>
+            <p class="chat-subtitle">Usage statistics only. Message content is never shown.</p>
+        </div>
+        <div class="chat-top-right">
+            <div class="chat-pills">
+                @foreach (var (key, label, full) in periods)
+                {
+                    <a class="chat-pill @(Model.Period == key ? "active" : "")" data-keep-tab
+                       asp-controller="Chat" asp-action="Index" asp-route-period="@key">@label</a>
+                }
+            </div>
+            <a class="chat-btn" data-keep-tab title="Reload the latest data from Firebase"
+               asp-controller="Chat" asp-action="Index" asp-route-period="@Model.Period"
+               asp-route-refresh="true">⟳ Refresh</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.Error))
+    {
+        <div class="chat-alert">
+            <strong>Statistics could not be loaded.</strong>
+            <div>@Model.Error</div>
+        </div>
+    }
+    else
+    {
+        @* ===================== stat cards (click to filter) ===================== *@
+        <div class="chat-stats">
+            <a class="chat-stat chat-stat-link" title="Show all chat rooms"
+               asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-period="@Model.Period">
+                <span class="chat-stat-icon">💬</span>
+                <span><span class="chat-stat-label">Total Chat Rooms</span><span class="chat-stat-value">@Num(Model.TotalRooms)</span></span>
+            </a>
+            <a class="chat-stat chat-stat-link" title="Show private rooms"
+               asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-type="private" asp-route-period="@Model.Period">
+                <span class="chat-stat-icon">👤</span>
+                <span><span class="chat-stat-label">Private Chat Rooms</span><span class="chat-stat-value">@Num(Model.PrivateRooms)</span></span>
+            </a>
+            <a class="chat-stat chat-stat-link" title="Show group rooms"
+               asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-type="group" asp-route-period="@Model.Period">
+                <span class="chat-stat-icon">👥</span>
+                <span><span class="chat-stat-label">Group Chat Rooms</span><span class="chat-stat-value">@Num(Model.GroupRooms)</span></span>
+            </a>
+            <a class="chat-stat chat-stat-link" title="Show active rooms"
+               asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-status="active" asp-route-period="@Model.Period">
+                <span class="chat-stat-icon">🟢</span>
+                <span><span class="chat-stat-label">Active Chat Rooms</span><span class="chat-stat-value">@Num(Model.ActiveRooms)</span></span>
+            </a>
+            <div class="chat-stat">
+                <span class="chat-stat-icon">✉️</span>
+                <span><span class="chat-stat-label">Messages · @periodName</span><span class="chat-stat-value">@Num(Model.TotalMessages)</span></span>
+            </div>
+            <div class="chat-stat">
+                <span class="chat-stat-icon">🧑‍🎓</span>
+                <span><span class="chat-stat-label">Total Chat Users</span><span class="chat-stat-value">@Num(Model.TotalUsers)</span></span>
+            </div>
+        </div>
+
+        @* ===================== tabs ===================== *@
+        <div class="chat-tabs" id="main-tabs" data-current="@Model.Tab">
+            <button type="button" class="chat-tab @(Model.Tab == "overview" ? "active" : "")" data-tab="overview">📊 Overview</button>
+            <button type="button" class="chat-tab @(Model.Tab == "rooms" ? "active" : "")" data-tab="rooms">
+                💬 Chat Rooms <span class="chat-tab-count">@Num(Model.TotalRooms)</span>
+            </button>
+        </div>
+
+        @* ===================== TAB 1: overview ===================== *@
+        <section id="view-overview" class="chat-view" @(Model.Tab == "overview" ? "" : "hidden")>
+            <div class="chat-overview">
+
+                <div class="chat-panel">
+                    <div class="chat-panel-head">
+                        <div class="chat-seg" id="chart-kind">
+                            <button type="button" class="active" data-kind="messages">Messages</button>
+                            <button type="button" data-kind="created">Rooms created</button>
+                            <button type="button" data-kind="active">Active rooms</button>
+                        </div>
+                        <div class="chat-seg" id="chart-gran">
+                            <button type="button" class="active" data-gran="day">@(Model.Charts.DayLabel == "Hour" ? "Hourly" : "Daily")</button>
+                            <button type="button" data-gran="week">Weekly</button>
+                            <button type="button" data-gran="month">Monthly</button>
+                        </div>
+                    </div>
+                    <div class="chat-chart"><canvas id="chart-main"></canvas></div>
+                    <div class="chat-chart-total" id="chart-total"></div>
+                </div>
+
+                <div class="chat-panel">
+                    <div class="chat-panel-head">
+                        <h3 class="chat-panel-title">🔥 Most active rooms</h3>
+                        <span class="chat-count">@periodName</span>
+                    </div>
+
+                    @if (Model.MostActive.Count == 0)
+                    {
+                        <div class="chat-empty">No messages in this period.</div>
+                    }
+                    else
+                    {
+                        int top = Model.MostActive.Max(r => r.MessagesInPeriod);
+                        int rank = 0;
+
+                        <ol class="chat-rank">
+                            @foreach (var r in Model.MostActive)
+                            {
+                                rank++;
+                                int pct = top > 0 ? (int)Math.Round(r.MessagesInPeriod * 100.0 / top) : 0;
+
+                                <li>
+                                    <span class="chat-rank-n">@rank</span>
+                                    <div class="chat-rank-body">
+                                        <div class="chat-rank-top">
+                                            <code class="chat-id" data-copy="@r.Id" title="Click to copy the full ID">@ShortId(r.Id)</code>
+                                            <span class="chat-type chat-type-@r.Type.ToLower()">@r.Type</span>
+                                        </div>
+                                        <div class="chat-bar"><span style="width:@(pct)%"></span></div>
+                                        <div class="chat-rank-sub">@r.ParticipantCount members · last @DateText(r.LastActivityUtc)</div>
+                                    </div>
+                                    <strong class="chat-rank-value">@Num(r.MessagesInPeriod)</strong>
+                                </li>
+                            }
+                        </ol>
+                    }
+                </div>
+
+            </div>
+        </section>
+
+        @* ===================== TAB 2: chat rooms ===================== *@
+        <section id="view-rooms" class="chat-view" @(Model.Tab == "rooms" ? "" : "hidden")>
+            <div class="chat-panel">
+
+                <div class="chat-filters">
+                    <div class="chat-chipset">
+                        @foreach (var (key, label) in new[] { ("all", "All"), ("private", "Private"), ("group", "Group") })
+                        {
+                            <a class="chat-chip @(Model.Type == key ? "active" : "")"
+                               asp-controller="Chat" asp-action="Index" asp-route-tab="rooms"
+                               asp-route-period="@Model.Period" asp-route-q="@Model.Search"
+                               asp-route-type="@key" asp-route-status="@Model.Status"
+                               asp-route-sort="@Model.Sort">@label</a>
+                        }
+                    </div>
+
+                    <div class="chat-chipset">
+                        @foreach (var (key, label) in new[] { ("all", "Any status"), ("active", "Active"), ("inactive", "Inactive") })
+                        {
+                            <a class="chat-chip @(Model.Status == key ? "active" : "")"
+                               asp-controller="Chat" asp-action="Index" asp-route-tab="rooms"
+                               asp-route-period="@Model.Period" asp-route-q="@Model.Search"
+                               asp-route-type="@Model.Type" asp-route-status="@key"
+                               asp-route-sort="@Model.Sort">@label</a>
+                        }
+                    </div>
+
+                    <form method="get" asp-controller="Chat" asp-action="Index" class="chat-search">
+                        <input type="hidden" name="tab" value="rooms" />
+                        <input type="hidden" name="period" value="@Model.Period" />
+                        <input type="hidden" name="type" value="@Model.Type" />
+                        <input type="hidden" name="status" value="@Model.Status" />
+
+                        <input type="text" name="q" value="@Model.Search" maxlength="100"
+                               class="chat-input" placeholder="🔍 Search by chat room ID" />
+
+                        <select name="sort" class="chat-select" data-autosubmit title="Sort">
+                            <option value="last_desc" selected="@(Model.Sort == "last_desc")">Last activity ↓</option>
+                            <option value="last_asc" selected="@(Model.Sort == "last_asc")">Last activity ↑</option>
+                            <option value="messages_desc" selected="@(Model.Sort == "messages_desc")">Most messages</option>
+                            <option value="messages_asc" selected="@(Model.Sort == "messages_asc")">Fewest messages</option>
+                            <option value="created_desc" selected="@(Model.Sort == "created_desc")">Newest rooms</option>
+                            <option value="created_asc" selected="@(Model.Sort == "created_asc")">Oldest rooms</option>
+                            <option value="participants_desc" selected="@(Model.Sort == "participants_desc")">Most participants</option>
+                            <option value="participants_asc" selected="@(Model.Sort == "participants_asc")">Fewest participants</option>
+                        </select>
+
+                        <button type="submit" class="chat-btn">Search</button>
+
+                        @if (!string.IsNullOrEmpty(Model.Search) || Model.Type != "all" || Model.Status != "all" || Model.Sort != "last_desc")
+                        {
+                            <a class="chat-btn chat-btn-light" asp-controller="Chat" asp-action="Index"
+                               asp-route-tab="rooms" asp-route-period="@Model.Period">Clear</a>
+                        }
+                    </form>
+
+                    <span class="chat-count">@Num(Model.TotalItems) found</span>
+                </div>
+
+                @if (Model.Rooms.Count == 0)
+                {
+                    <div class="chat-empty">No chat rooms match your filters.</div>
+                }
+                else
+                {
+                    <div class="chat-table-wrap">
+                        <table class="chat-table">
+                            <thead>
+                                <tr>
+                                    <th>Chat room ID</th>
+                                    <th>Type</th>
+                                    <th>Members</th>
+                                    <th>Messages</th>
+                                    <th>Created</th>
+                                    <th>Last activity</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in Model.Rooms)
+                                {
+                                    <tr>
+                                        <td><code class="chat-id" data-copy="@r.Id" title="Click to copy the full ID">@ShortId(r.Id)</code></td>
+                                        <td><span class="chat-type chat-type-@r.Type.ToLower()">@r.Type</span></td>
+                                        <td>@r.ParticipantCount</td>
+                                        <td>@Num(r.TotalMessages)</td>
+                                        <td class="chat-nowrap">@DateText(r.FirstMessageUtc)</td>
+                                        <td class="chat-nowrap">@DateText(r.LastActivityUtc)</td>
+                                        <td>
+                                            <span class="chat-badge @(r.IsActive ? "chat-badge-active" : "chat-badge-inactive")">
+                                                @(r.IsActive ? "Active" : "Inactive")
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @if (Model.TotalPages > 1)
+                    {
+                        int start = Math.Max(1, Model.Page - 2);
+                        int end = Math.Min(Model.TotalPages, Model.Page + 2);
+
+                        <nav class="chat-pager">
+                            @if (Model.Page > 1)
+                            {
+                                <a asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-period="@Model.Period"
+                                   asp-route-q="@Model.Search" asp-route-type="@Model.Type" asp-route-status="@Model.Status"
+                                   asp-route-sort="@Model.Sort" asp-route-page="@(Model.Page - 1)">‹ Prev</a>
+                            }
+
+                            @for (int i = start; i <= end; i++)
+                            {
+                                <a class="@(i == Model.Page ? "active" : "")"
+                                   asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-period="@Model.Period"
+                                   asp-route-q="@Model.Search" asp-route-type="@Model.Type" asp-route-status="@Model.Status"
+                                   asp-route-sort="@Model.Sort" asp-route-page="@i">@i</a>
+                            }
+
+                            @if (Model.Page < Model.TotalPages)
+                            {
+                                <a asp-controller="Chat" asp-action="Index" asp-route-tab="rooms" asp-route-period="@Model.Period"
+                                   asp-route-q="@Model.Search" asp-route-type="@Model.Type" asp-route-status="@Model.Status"
+                                   asp-route-sort="@Model.Sort" asp-route-page="@(Model.Page + 1)">Next ›</a>
+                            }
+
+                            <span class="chat-pager-info">Page @Model.Page of @Model.TotalPages</span>
+                        </nav>
+                    }
+                }
+            </div>
+        </section>
+
+        @* ===================== notes (collapsed) ===================== *@
+        <details class="chat-info">
+            <summary>ⓘ How are these numbers calculated?</summary>
+            <ul>
+                <li>Rooms, users and "Active" are totals for all time. "Active" means a message in the last @Model.ActiveDays days.</li>
+                <li>The message count, the charts and "Most active rooms" follow the selected period (@periodName).</li>
+                <li>Group = a chat created as a group. A room has no stored creation date, so "Created" is the room's first message.</li>
+                @if (Model.SystemMessages > 0)
+                {
+                    <li>@Num(Model.SystemMessages) group notice(s) (rename, add, remove, leave) are not counted as messages.</li>
+                }
+                @if (Model.UnknownTimeMessages > 0)
+                {
+                    <li>@Num(Model.UnknownTimeMessages) message(s) have no timestamp and are only counted in All Time.</li>
+                }
+                <li>Loaded at @Model.LoadedAtUtc.ToLocalTime().ToString("dd MMM yyyy HH:mm:ss"). Data is cached for up to 3 minutes; use Refresh for the latest.</li>
+            </ul>
+        </details>
+
+        <script type="application/json" id="analytics-data">@Json.Serialize(Model.Charts)</script>
+        <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+        <script src="~/js/chat.js" asp-append-version="true"></script>
+    }
+</div>
