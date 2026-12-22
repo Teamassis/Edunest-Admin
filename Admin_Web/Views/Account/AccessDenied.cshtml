@@ -1,0 +1,12 @@
+@{
+    Layout = "_LoginLayout";
+    ViewData["Title"] = "Access denied";
+}
+<div class="login-card">
+    <div class="login-icon"><span>!</span></div>
+    <h1>Access denied</h1>
+    <p class="login-description">
+        Your account is not authorized to access the EduNest admin dashboard.
+    </p>
+    <a class="login-button" href="@Url.Action("Login", "Account")">Return to login</a>
+</div>

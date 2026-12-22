@@ -23,9 +23,14 @@
 
     <header class="sidebar">
 
-        <div class="sidebar-brand">
-            <span>Edu</span>Nest
-        </div>
+       <div class="sidebar-brand">
+    <img src="~/images/edunestlogo.png" alt="EduNest Logo" />
+
+    <div>
+        <strong>EduNest</strong>
+        <small>Admin Dashboard</small>
+    </div>
+</div>
 
         <nav class="sidebar-nav">
 
@@ -35,6 +40,8 @@
                 <span class="sidebar-icon">▦</span>
                 <span>Dashboard</span>
             </a>
+            @if (User.IsInRole("admin"))
+            {
 
             <a asp-controller="Users"
                asp-action="Index"
@@ -52,7 +59,7 @@
             <a asp-controller="Todo"
                asp-action="Index"
                class="sidebar-link @Active("Todo")">
-                <span class="sidebar-icon">✉</span>
+                <span class="sidebar-icon">☑</span>
                 <span>To Do List</span>
             </a>
             <a asp-controller="Chat"
@@ -75,6 +82,41 @@
                 <span class="sidebar-icon">⚙</span>
                 <span>FAQ &amp; Access Control</span>
             </a>
+
+            <a asp-controller="Support"
+               asp-action="Index"
+               class="sidebar-link @Active("Support")">
+                <span class="sidebar-icon">💬</span>
+                <span>User Support</span>
+            </a>
+            }
+
+            @if (User.IsInRole("super_admin"))
+            {
+                <a asp-controller="Admins"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Admins")">
+                    <span class="sidebar-icon">👥</span>
+                    <span>Admin Management</span>
+                </a>
+            
+            
+                <a asp-controller="SystemSettings"
+                   asp-action="Index"
+                   class="sidebar-link @Active("SystemSettings")">
+                    <span class="sidebar-icon">⚙</span>
+                    <span>System Settings</span>
+                </a>
+            
+            
+                <a asp-controller="Audit"
+                   asp-action="Index"
+                   class="sidebar-link @Active("")">
+                    <span class="sidebar-icon">📝</span>
+                    <span>Audit Logs</span>
+                </a>
+                
+            }
 
         </nav>
 

@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using Admin_Web.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Admin_Web.Controllers
 {
+    [Authorize(Roles = "admin,super_admin")]
     public class HomeController : Controller
     {
         private readonly ILogger<HomeController> _logger;

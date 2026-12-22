@@ -1,8 +1,2268 @@
 ﻿@model EduNestAdmin.Models.TodoViewModel
+@using System.Text.Json
 @{
-    ViewData["Title"] = "To-do-list";
+    ViewData["Title"] = "To-Do Usage & Schedule Compliance";
+    var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    // Privacy-safe JSON payload: contains ONLY aggregate counts, streaks, regularity, and schedule metrics (zero task text).
+    var metricsJson = JsonSerializer.Serialize(Model.UserSummaries.Select(u => new
+    {
+        uid = u.Uid,
+        name = u.Name,
+        email = u.Email,
+        department = u.Department,
+        profileImageUrl = u.ProfileImageUrl,
+        initials = u.Initials,
+        hasUsedTodo = u.HasUsedTodo,
+        totalTasks = u.TotalTasks,
+        completedTasks = u.CompletedTasks,
+        pendingTasks = u.PendingTasks,
+        completionPercent = u.CompletionPercent,
+        activeDays7d = u.ActiveDaysLast7Days,
+        activeDays30d = u.ActiveDaysLast30Days,
+        totalActiveDays = u.TotalActiveDays,
+        currentStreak = u.CurrentStreakDays,
+        longestStreak = u.LongestStreakDays,
+        regularityStatus = u.RegularityStatus,
+        isAtRisk = u.IsAtRisk,
+        riskReason = u.RiskReason,
+        scheduledTasks = u.ScheduledTasksCount,
+        unscheduledTasks = u.UnscheduledTasksCount,
+        onTimeCompleted = u.OnTimeCompletedCount,
+        lateCompleted = u.LateCompletedCount,
+        overdueCount = u.OverdueCount,
+        upcomingOnTrack = u.UpcomingOnTrackCount,
+        scheduleAdherencePercent = u.ScheduleAdherencePercent,
+        scheduleStatus = u.ScheduleStatus,
+        weeklyPerformance = u.WeeklyPerformance,
+        monthlyPerformance = u.MonthlyPerformance,
+        firstActivityText = u.FirstActivityAt.HasValue ? u.FirstActivityAt.Value.ToLocalTime().ToString("MMM dd, yyyy") : "None",
+        lastActivityText = u.LastActivityAt.HasValue ? u.LastActivityAt.Value.ToLocalTime().ToString("MMM dd, yyyy · HH:mm") : "No activity yet"
+    }), jsonOptions);
+
+    int totalAccounts = Math.Max(1, Model.TotalUsers);
+    int regularPct = (int)Math.Round(Model.RegularUsersCount * 100.0 / totalAccounts);
+    int occasionalPct = (int)Math.Round(Model.OccasionalUsersCount * 100.0 / totalAccounts);
+    int inactivePct = (int)Math.Round(Model.InactiveUsersCount * 100.0 / totalAccounts);
+    int neverUsedCount = Math.Max(0, Model.TotalUsers - Model.ActiveTodoUsers);
+    int neverUsedPct = (int)Math.Round(neverUsedCount * 100.0 / totalAccounts);
+
+    int activeBase = Math.Max(1, Model.ActiveTodoUsers);
+    int noScheduleCount = Model.UserSummaries.Count(u => u.HasUsedTodo && u.ScheduleStatus == "No Schedule");
+    int compliantPct = (int)Math.Round(Model.ScheduleCompliantUsersCount * 100.0 / activeBase);
+    int attentionPct = (int)Math.Round(Model.ScheduleNeedsAttentionUsersCount * 100.0 / activeBase);
+    int noSchedulePct = (int)Math.Round(noScheduleCount * 100.0 / activeBase);
 }
-<div>
-    <h2>To do list!</h2>
+
+<style>
+    .td-page {
+        --td-surface: #ffffff;
+        --td-border: #e2e8f0;
+        --td-muted: #64748b;
+        --td-ink: #0f172a;
+        --td-accent: #5b4ee5;
+        --td-accent-dark: #4a3fd1;
+        --td-accent-soft: #efecfe;
+    }
+
+    .td-header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+        margin-bottom: 18px;
+    }
+
+    .td-title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .td-header h1 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--td-ink);
+        letter-spacing: -0.02em;
+    }
+
+    .td-privacy-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        color: #065f46;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .td-header p {
+        margin: 5px 0 0;
+        font-size: 13px;
+        color: var(--td-muted);
+        max-width: 740px;
+    }
+
+    .td-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 38px;
+        padding: 8px 16px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        border: 1px solid var(--td-border);
+        background: var(--td-surface);
+        color: #334155;
+        cursor: pointer;
+    }
+
+    .td-btn:hover {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+    }
+
+    .td-btn:focus-visible {
+        outline: 2px solid var(--td-accent);
+        outline-offset: 2px;
+    }
+
+    .td-privacy-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid var(--td-border);
+        margin-bottom: 20px;
+        font-size: 12px;
+        color: #475569;
+    }
+
+    .td-privacy-banner strong {
+        color: var(--td-ink);
+    }
+
+    .td-alert-err {
+        padding: 12px 16px;
+        border-radius: 12px;
+        font-size: 13px;
+        font-weight: 500;
+        margin-bottom: 18px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+    }
+
+    /* ---------- KPI Cards ---------- */
+
+    .td-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 16px;
+        margin-bottom: 22px;
+    }
+
+    .td-kpi-card {
+        background: var(--td-surface);
+        border: 1px solid var(--td-border);
+        border-radius: 16px;
+        padding: 18px 20px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    .td-kpi-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+    }
+
+    .td-kpi-label {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--td-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+
+    .td-kpi-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 15px;
+    }
+
+    .td-kpi-icon--indigo { background: #eef2ff; color: #4f46e5; }
+    .td-kpi-icon--emerald { background: #ecfdf5; color: #059669; }
+    .td-kpi-icon--sky { background: #f0f9ff; color: #0284c7; }
+    .td-kpi-icon--amber { background: #fffbeb; color: #d97706; }
+
+    .td-kpi-value {
+        font-size: 26px;
+        font-weight: 700;
+        color: var(--td-ink);
+        line-height: 1.2;
+        margin-bottom: 6px;
+    }
+
+    .td-kpi-foot {
+        font-size: 12px;
+        color: var(--td-muted);
+    }
+
+    .td-kpi-foot strong {
+        color: var(--td-ink);
+    }
+
+    /* ---------- Tabs ---------- */
+
+    .td-panel-card {
+        background: var(--td-surface);
+        border: 1px solid var(--td-border);
+        border-radius: 16px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        overflow: hidden;
+    }
+
+    .td-tablist {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 20px;
+        border-bottom: 1px solid var(--td-border);
+        background: #fafbfe;
+        overflow-x: auto;
+    }
+
+    .td-tablist [role="tab"] {
+        position: relative;
+        flex: none;
+        background: transparent;
+        border: none;
+        padding: 15px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--td-muted);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+    }
+
+    .td-tablist [role="tab"]:hover {
+        color: var(--td-ink);
+    }
+
+    .td-tablist [role="tab"]:focus-visible {
+        outline: 2px solid var(--td-accent);
+        outline-offset: -3px;
+        border-radius: 6px;
+    }
+
+    .td-tablist [role="tab"][aria-selected="true"] {
+        color: var(--td-accent);
+    }
+
+    .td-tablist [role="tab"][aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 3px solid var(--td-accent);
+    }
+
+    .td-tab-count {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #eef2ff;
+        color: #4338ca;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .td-tab-body {
+        padding: 18px 20px 22px;
+    }
+
+    /* ---------- Toolbar & Chips ---------- */
+
+    .td-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+
+    .td-search-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        flex: 1 1 300px;
+    }
+
+    .td-input,
+    .td-select {
+        height: 38px;
+        padding: 0 13px;
+        border: 1px solid var(--td-border);
+        border-radius: 10px;
+        background: #f8fafc;
+        color: var(--td-ink);
+        font-size: 13px;
+    }
+
+    .td-input {
+        flex: 1 1 220px;
+        max-width: 340px;
+    }
+
+    .td-input:focus,
+    .td-select:focus {
+        outline: none;
+        border-color: var(--td-accent);
+        background: #ffffff;
+        box-shadow: 0 0 0 3px rgba(91, 78, 229, 0.12);
+    }
+
+    .td-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .td-chip {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--td-border);
+        background: #ffffff;
+        color: #475569;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .td-chip[aria-pressed="true"] {
+        background: var(--td-accent-soft);
+        border-color: #c7d2fe;
+        color: var(--td-accent-dark);
+    }
+
+    .td-chip--risk[aria-pressed="true"] {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: #b91c1c;
+    }
+
+    /* ---------- Responsive & Sortable Table ---------- */
+
+    .td-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .td-table-wrap {
+        overflow: auto;
+        max-inline-size: 100%;
+        max-block-size: min(640px, 72vh);
+        border: 1px solid var(--td-border);
+        border-radius: 12px;
+        container-type: inline-size;
+    }
+
+    .td-table-wrap:focus-visible {
+        outline: 2px solid var(--td-accent);
+        outline-offset: 2px;
+    }
+
+    table.td-table {
+        width: 100%;
+        min-inline-size: 900px;
+        border-collapse: separate;
+        border-spacing: 0;
+        background: #ffffff;
+    }
+
+    table.td-table caption {
+        caption-side: top;
+        text-align: left;
+        padding: 12px 16px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--td-muted);
+        background: #f8fafc;
+        border-bottom: 1px solid var(--td-border);
+    }
+
+    .td-table thead {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background: #f8fafc;
+    }
+
+    .td-table thead th {
+        padding: 12px 16px;
+        text-align: left;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--td-muted);
+        border-bottom: 1px solid var(--td-border);
+        background: #f8fafc;
+        white-space: nowrap;
+    }
+
+    .td-table thead th:has(> button) {
+        padding: 0;
+    }
+
+    .td-table thead th > button {
+        width: 100%;
+        min-height: 40px;
+        padding: 10px 16px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        cursor: pointer;
+    }
+
+    .td-table thead th > button:hover {
+        color: var(--td-ink);
+        background: #f1f5f9;
+    }
+
+    .td-table thead th > button:focus-visible {
+        outline: 2px solid var(--td-accent);
+        outline-offset: -2px;
+    }
+
+    .td-sort-icon::after {
+        content: "↕";
+        font-size: 11px;
+        opacity: 0.45;
+    }
+
+    th[aria-sort="ascending"] .td-sort-icon::after {
+        content: "↑";
+        opacity: 1;
+        color: var(--td-accent);
+    }
+
+    th[aria-sort="descending"] .td-sort-icon::after {
+        content: "↓";
+        opacity: 1;
+        color: var(--td-accent);
+    }
+
+    .td-table tbody tr {
+        view-transition-name: match-element;
+    }
+
+    .td-table tbody th,
+    .td-table tbody td {
+        padding: 14px 16px;
+        border-bottom: 1px solid #f1f5f9;
+        font-size: 13px;
+        color: #334155;
+        vertical-align: middle;
+        font-weight: 400;
+    }
+
+    .td-table tbody th {
+        position: sticky;
+        inset-inline-start: 0;
+        z-index: 1;
+        background: #ffffff;
+        text-align: left;
+    }
+
+    .td-table tbody tr:hover th,
+    .td-table tbody tr:hover td {
+        background: #fafafe;
+    }
+
+    /* ---------- Profile Avatar & Clickable Profile Button ---------- */
+
+    .td-profile-btn {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 215px;
+        width: 100%;
+        padding: 4px 6px;
+        margin: -4px -6px;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color .15s ease;
+    }
+
+    .td-profile-btn:hover {
+        background: #eef2ff;
+    }
+
+    .td-profile-btn:focus-visible {
+        outline: 2px solid var(--td-accent);
+        outline-offset: 2px;
+    }
+
+    .td-avatar-wrap {
+        position: relative;
+        width: 42px;
+        height: 42px;
+        flex-shrink: 0;
+    }
+
+    .td-avatar-img {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid #e2e8f0;
+        display: block;
+        background: #f1f5f9;
+    }
+
+    .td-avatar {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #818cf8, #5b4ee5);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .td-avatar[hidden] {
+        display: none;
+    }
+
+    .td-avatar--unused {
+        background: #e2e8f0;
+        color: #64748b;
+    }
+
+    .td-user-name {
+        font-weight: 600;
+        color: var(--td-ink);
+        line-height: 1.3;
+    }
+
+    .td-profile-btn:hover .td-user-name {
+        color: var(--td-accent-dark);
+    }
+
+    .td-user-email {
+        font-size: 12px;
+        color: var(--td-muted);
+    }
+
+    .td-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .td-badge--regular { background: #ecfdf5; color: #047857; }
+    .td-badge--occasional { background: #eef2ff; color: #4338ca; }
+    .td-badge--inactive { background: #fffbeb; color: #b45309; }
+    .td-badge--unused { background: #f1f5f9; color: #64748b; }
+
+    .td-badge--respects { background: #ecfdf5; color: #047857; }
+    .td-badge--mostly { background: #eff6ff; color: #1d4ed8; }
+    .td-badge--attention { background: #fef2f2; color: #b91c1c; }
+    .td-badge--noschedule { background: #f1f5f9; color: #64748b; }
+
+    .td-badge--streak { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+    .td-badge--risk { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+
+    .td-reg-stack {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .td-subline {
+        margin-top: 5px;
+        font-size: 11px;
+        color: var(--td-muted);
+    }
+
+    .td-progress-box {
+        min-width: 145px;
+    }
+
+    .td-progress-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 600;
+        color: #475569;
+        margin-bottom: 5px;
+    }
+
+    .td-progress-track {
+        height: 7px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        overflow: hidden;
+    }
+
+    .td-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #6366f1, #10b981);
+    }
+
+    .td-progress-fill--warn {
+        background: linear-gradient(90deg, #f59e0b, #ef4444);
+    }
+
+    .td-mini-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+    }
+
+    .td-mini-pill {
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: #f1f5f9;
+        color: #334155;
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    .td-mini-pill--done { background: #ecfdf5; color: #047857; }
+    .td-mini-pill--overdue { background: #fef2f2; color: #b91c1c; }
+
+    .td-action-btn {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid #d8d4fb;
+        background: var(--td-accent-soft);
+        color: var(--td-accent-dark);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+
+    .td-action-btn:hover {
+        background: #e2dcfb;
+    }
+
+    /* ---------- Pagination Bar ---------- */
+
+    .td-pagination {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-top: 14px;
+        font-size: 12px;
+        color: var(--td-muted);
+    }
+
+    .td-page-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .td-page-btn {
+        min-width: 32px;
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--td-border);
+        background: #ffffff;
+        color: #334155;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .td-page-btn:hover:not(:disabled) {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+    }
+
+    .td-page-btn[aria-current="page"] {
+        background: var(--td-accent);
+        border-color: var(--td-accent);
+        color: #ffffff;
+    }
+
+    .td-page-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+
+    /* ---------- Insights Grid & Top Learners ---------- */
+
+    .td-insights-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 18px;
+    }
+
+    .td-insight-card {
+        border: 1px solid var(--td-border);
+        border-radius: 14px;
+        padding: 18px 20px;
+        background: #ffffff;
+    }
+
+    .td-insight-card h2 {
+        margin: 0 0 4px;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--td-ink);
+    }
+
+    .td-insight-card > p {
+        margin: 0 0 16px;
+        font-size: 12px;
+        color: var(--td-muted);
+    }
+
+    .td-bar-row {
+        margin-bottom: 13px;
+    }
+
+    .td-bar-row:last-child {
+        margin-bottom: 0;
+    }
+
+    .td-bar-head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 600;
+        color: #334155;
+        margin-bottom: 5px;
+    }
+
+    .td-leader-list {
+        display: grid;
+        gap: 10px;
+    }
+
+    .td-leader-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 12px;
+        border: 1px solid #f1f5f9;
+        border-radius: 12px;
+        background: #f8fafc;
+        cursor: pointer;
+        width: 100%;
+        text-align: left;
+    }
+
+    .td-leader-item:hover {
+        background: #eef2ff;
+        border-color: #d8d4fb;
+    }
+
+    .td-leader-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .td-leader-rank {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--td-accent-soft);
+        color: var(--td-accent-dark);
+        font-size: 11px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    /* ---------- Responsive Stacked Table ---------- */
+
+    @@container (width < 760px) {
+        table.td-table {
+            min-inline-size: 0;
+        }
+
+        .td-table,
+        .td-table thead,
+        .td-table tbody,
+        .td-table tr,
+        .td-table th,
+        .td-table td {
+            display: block;
+        }
+
+        .td-table thead {
+            display: none;
+        }
+
+        .td-table tbody tr {
+            margin: 12px;
+            border: 1px solid var(--td-border);
+            border-radius: 12px;
+            overflow: hidden;
+            background: #ffffff;
+        }
+
+        .td-table tbody th {
+            position: sticky;
+            inset-block-start: 0;
+            z-index: 2;
+            background: #f8fafc;
+            border-bottom: 1px solid var(--td-border);
+        }
+
+        .td-table tbody td {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .td-table tbody td::before {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--td-muted);
+        }
+
+        #usageTable {
+            --lbl-2: "Regularity";
+            --lbl-3: "Schedule Respect";
+            --lbl-4: "Volume";
+            --lbl-5: "Last Active";
+            --lbl-6: "Telemetry";
+        }
+
+        #usageTable td:nth-child(2)::before { content: var(--lbl-2); }
+        #usageTable td:nth-child(3)::before { content: var(--lbl-3); }
+        #usageTable td:nth-child(4)::before { content: var(--lbl-4); }
+        #usageTable td:nth-child(5)::before { content: var(--lbl-5); }
+        #usageTable td:nth-child(6)::before { content: var(--lbl-6); }
+    }
+
+    @@media (prefers-reduced-motion: reduce) {
+        ::view-transition-group(*),
+        ::view-transition-old(*),
+        ::view-transition-new(*) {
+            animation: none;
+        }
+    }
+
+    /* ---------- Detailed Punctuality Report Modal (Project Palette) ---------- */
+
+    dialog.td-dialog {
+        margin: auto;
+        padding: 0;
+        border: 1px solid var(--td-border);
+        border-radius: 20px;
+        width: min(580px, calc(100vw - 32px));
+        max-height: min(90vh, 800px);
+        background: #ffffff;
+        box-shadow: 0 24px 60px rgba(30, 27, 46, 0.22);
+        color: #1e1b2e;
+        overflow: hidden;
+    }
+
+    dialog.td-dialog[open] {
+        display: flex;
+        flex-direction: column;
+    }
+
+    dialog.td-dialog:modal {
+        overscroll-behavior: contain;
+    }
+
+    dialog.td-dialog::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+        background: rgba(30, 27, 46, 0.45);
+        backdrop-filter: blur(4px);
+    }
+
+    .td-report-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 24px;
+        border-bottom: 1px solid #eaecf2;
+        background: #ffffff;
+    }
+
+    .td-report-head-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .td-report-head-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #efecfe;
+        color: #5b4ee5;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: 700;
+    }
+
+    .td-dialog-title {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        color: #1e1b2e;
+    }
+
+    .td-dialog-close {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #64748b;
+        font-size: 15px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .td-dialog-close:hover {
+        background: #efecfe;
+        color: #5b4ee5;
+        border-color: #d8d4fb;
+    }
+
+    .td-dialog-close:focus-visible {
+        outline: 2px solid #5b4ee5;
+        outline-offset: 2px;
+    }
+
+    .td-report-body {
+        padding: 22px 24px 24px;
+        overflow-y: auto;
+        flex: 1;
+        background: #ffffff;
+    }
+
+    .td-report-profile {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 16px;
+    }
+
+    .td-report-avatar-wrap {
+        width: 72px;
+        height: 72px;
+        border-radius: 16px;
+        overflow: hidden;
+        flex-shrink: 0;
+        border: 2px solid #e2e8f0;
+        background: #efecfe;
+    }
+
+    .td-report-avatar-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .td-report-avatar-fallback {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, #8f84f0, #5b4ee5);
+        color: #ffffff;
+        font-size: 22px;
+        font-weight: 700;
+    }
+
+    .td-report-avatar-fallback[hidden] {
+        display: none;
+    }
+
+    .td-report-name {
+        margin: 0 0 2px;
+        font-size: 20px;
+        font-weight: 700;
+        color: #1e1b2e;
+    }
+
+    .td-report-dept {
+        margin: 0 0 8px;
+        font-size: 13px;
+        color: #64748b;
+    }
+
+    .td-report-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .td-status-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid transparent;
+    }
+
+    .td-status-pill--active { background: #ecfdf5; border-color: #a7f3d0; color: #059669; }
+    .td-status-pill--occasional { background: #efecfe; border-color: #d8d4fb; color: #5b4ee5; }
+    .td-status-pill--inactive { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .td-status-pill--unused { background: #f1f5f9; border-color: #e2e8f0; color: #64748b; }
+
+    .td-report-shield {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 15px;
+        border-radius: 12px;
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        color: #065f46;
+        font-size: 13px;
+        font-weight: 500;
+        margin-bottom: 16px;
+    }
+
+    .td-report-stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+
+    .td-report-stat {
+        padding: 15px 12px;
+        border-radius: 14px;
+        border: 1px solid #eaecf2;
+        background: #f6f7fb;
+        text-align: center;
+    }
+
+    .td-report-stat span {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: #64748b;
+        margin-bottom: 6px;
+    }
+
+    .td-report-stat strong {
+        display: block;
+        font-size: 25px;
+        font-weight: 700;
+        line-height: 1.1;
+    }
+
+    .td-stat--neutral strong { color: #1e1b2e; }
+    .td-stat--ontime span, .td-stat--ontime strong { color: #059669; }
+    .td-stat--late span, .td-stat--late strong { color: #dc2626; }
+
+    .td-chart-card {
+        border: 1px solid #eaecf2;
+        border-radius: 14px;
+        padding: 16px 18px 14px;
+        background: #f6f7fb;
+    }
+
+    .td-chart-head {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+
+    .td-chart-head-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .td-range-switch {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 8px;
+        background: #e2e8f0;
+        gap: 2px;
+    }
+
+    .td-range-btn {
+        border: none;
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        background: transparent;
+        color: #475569;
+        cursor: pointer;
+    }
+
+    .td-range-btn[aria-pressed="true"] {
+        background: #ffffff;
+        color: #5b4ee5;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .td-chart-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: #1e1b2e;
+    }
+
+    .td-chart-pct {
+        font-size: 14px;
+        font-weight: 700;
+        color: #5b4ee5;
+    }
+
+    .td-chart-svg {
+        width: 100%;
+        height: 175px;
+        display: block;
+        overflow: visible;
+    }
+
+    .td-chart-foot {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid #e2e8f0;
+        font-size: 11px;
+        color: #64748b;
+    }
+
+    .td-chart-foot strong {
+        color: #1e1b2e;
+    }
+</style>
+
+<div class="td-page">
+    <div class="td-header">
+        <div>
+            <div class="td-title-row">
+                <h1>To-Do List Usage &amp; Schedule Compliance</h1>
+                <span class="td-privacy-pill">
+                    🔒 Privacy Protected · Content Hidden
+                </span>
+            </div>
+            <p>
+                Track which accounts actively use the To-Do List, how regularly they engage with it, streak consistency, and schedule adherence — without viewing private user task content.
+            </p>
+        </div>
+
+        <button type="button" class="td-btn" onclick="exportTelemetryCsv()">
+            Export Summary CSV
+        </button>
+    </div>
+
+    <div class="td-privacy-banner">
+        <div>
+            <strong>Admin Privacy Policy:</strong> Individual task titles, notes, and personal details are strictly hidden. Click any user profile or <strong>View Metrics</strong> to open their punctuality report.
+        </div>
+        <span>@Model.DataSourceSummary</span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.LoadError))
+    {
+        <div class="td-alert-err" role="alert">@Model.LoadError</div>
+    }
+
+    <!-- ============ KPI CARDS ============ -->
+    <section class="td-kpi-grid" aria-label="To-Do List Telemetry Summary">
+        <div class="td-kpi-card">
+            <div class="td-kpi-top">
+                <span class="td-kpi-label">Accounts Using To-Do</span>
+                <span class="td-kpi-icon td-kpi-icon--indigo" aria-hidden="true">👥</span>
+            </div>
+            <div class="td-kpi-value">@Model.ActiveTodoUsers / @Model.TotalUsers</div>
+            <div class="td-kpi-foot"><strong>@Model.AdoptionPercent%</strong> account adoption rate</div>
+        </div>
+
+        <div class="td-kpi-card">
+            <div class="td-kpi-top">
+                <span class="td-kpi-label">Regular Users &amp; Streaks</span>
+                <span class="td-kpi-icon td-kpi-icon--emerald" aria-hidden="true">🔥</span>
+            </div>
+            <div class="td-kpi-value">@Model.RegularUsersCount</div>
+            <div class="td-kpi-foot">Top active streak: <strong>@Model.TopStreakDays day(s)</strong> · <strong>@Model.OccasionalUsersCount</strong> occasional</div>
+        </div>
+
+        <div class="td-kpi-card">
+            <div class="td-kpi-top">
+                <span class="td-kpi-label">Schedule Respect Rate</span>
+                <span class="td-kpi-icon td-kpi-icon--sky" aria-hidden="true">⏱</span>
+            </div>
+            <div class="td-kpi-value">@Model.OverallScheduleAdherencePercent%</div>
+            <div class="td-kpi-foot"><strong>@Model.ScheduleCompliantUsersCount</strong> compliant · <strong>@Model.AtRiskUsersCount</strong> at-risk</div>
+        </div>
+
+        <div class="td-kpi-card">
+            <div class="td-kpi-top">
+                <span class="td-kpi-label">Task Volume (Counts Only)</span>
+                <span class="td-kpi-icon td-kpi-icon--amber" aria-hidden="true">☑</span>
+            </div>
+            <div class="td-kpi-value">@Model.TotalTasksCount</div>
+            <div class="td-kpi-foot"><strong>@Model.CompletedTasksCount</strong> completed · <strong>@Model.OverdueTasksCount</strong> missed deadline</div>
+        </div>
+    </section>
+
+    <!-- ============ TABS ============ -->
+    <section class="td-panel-card">
+        <div class="td-tablist" role="tablist" focusgroup="tablist nomemory" aria-label="To-Do Telemetry Views">
+            <button type="button"
+                    role="tab"
+                    id="tab-accounts"
+                    aria-selected="true"
+                    focusgroupstart>
+                Account Usage &amp; Schedule Respect
+                <span class="td-tab-count">@Model.ActiveTodoUsers</span>
+            </button>
+            <button type="button"
+                    role="tab"
+                    id="tab-insights"
+                    aria-selected="false">
+                Insights &amp; Top Consistent Learners
+            </button>
+        </div>
+
+        <div id="tableSortStatus" role="status" class="td-sr-only"></div>
+
+        <!-- TAB PANEL 1: ACCOUNT TABLE -->
+        <div role="tabpanel" id="panel-accounts" aria-labelledby="tab-accounts" tabindex="0">
+            <div class="td-tab-body">
+                <div class="td-toolbar">
+                    <div class="td-search-wrap">
+                        <input id="usageSearch"
+                               class="td-input"
+                               type="search"
+                               placeholder="Search account by name, email, or UID..."
+                               aria-label="Search accounts" />
+
+                        @if (Model.AvailableDepartments.Any())
+                        {
+                            <select id="deptFilter" class="td-select" aria-label="Filter by department">
+                                <option value="all">All Departments</option>
+                                @foreach (var dept in Model.AvailableDepartments)
+                                {
+                                    <option value="@dept.ToLowerInvariant()">@dept</option>
+                                }
+                            </select>
+                        }
+                    </div>
+
+                    <div class="td-chips" role="group" aria-label="Filter accounts">
+                        <button type="button" class="td-chip" data-usage-filter="used" aria-pressed="@(Model.ActiveTodoUsers > 0 ? "true" : "false")">
+                            Uses To-Do (@Model.ActiveTodoUsers)
+                        </button>
+                        <button type="button" class="td-chip" data-usage-filter="regular" aria-pressed="false">
+                            Regular (@Model.RegularUsersCount)
+                        </button>
+                        <button type="button" class="td-chip" data-usage-filter="compliant" aria-pressed="false">
+                            Follows Schedule (@Model.ScheduleCompliantUsersCount)
+                        </button>
+                        <button type="button" class="td-chip td-chip--risk" data-usage-filter="atrisk" aria-pressed="false">
+                            At-Risk (@Model.AtRiskUsersCount)
+                        </button>
+                        <button type="button" class="td-chip" data-usage-filter="all" aria-pressed="@(Model.ActiveTodoUsers == 0 ? "true" : "false")">
+                            All Accounts (@Model.TotalUsers)
+                        </button>
+                    </div>
+                </div>
+
+                <div tabindex="0" role="region" aria-labelledby="usage-table-caption" class="td-table-wrap">
+                    <table class="td-table" id="usageTable">
+                        <caption id="usage-table-caption">
+                            Account To-Do List Usage, Streaks, Regularity &amp; Schedule Respect (Task content hidden)
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col" data-type="text">
+                                    <button type="button" commandfor="usageTable" command="--sort" aria-description="Sortable">
+                                        User Profile <span class="td-sort-icon" aria-hidden="true"></span>
+                                    </button>
+                                </th>
+                                <th scope="col" data-type="number">
+                                    <button type="button" commandfor="usageTable" command="--sort" aria-description="Sortable">
+                                        Regularity &amp; Streak <span class="td-sort-icon" aria-hidden="true"></span>
+                                    </button>
+                                </th>
+                                <th scope="col" data-type="number">
+                                    <button type="button" commandfor="usageTable" command="--sort" aria-description="Sortable">
+                                        Schedule Respect <span class="td-sort-icon" aria-hidden="true"></span>
+                                    </button>
+                                </th>
+                                <th scope="col" data-type="number">
+                                    <button type="button" commandfor="usageTable" command="--sort" aria-description="Sortable">
+                                        Task Counts <span class="td-sort-icon" aria-hidden="true"></span>
+                                    </button>
+                                </th>
+                                <th scope="col" data-type="number">
+                                    <button type="button" commandfor="usageTable" command="--sort" aria-description="Sortable">
+                                        Last Active <span class="td-sort-icon" aria-hidden="true"></span>
+                                    </button>
+                                </th>
+                                <th scope="col" style="text-align:right">Telemetry</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var u in Model.UserSummaries)
+                            {
+                                var regClass = u.RegularityStatus switch
+                                {
+                                    "Regular" => "td-badge--regular",
+                                    "Occasional" => "td-badge--occasional",
+                                    "Inactive" => "td-badge--inactive",
+                                    _ => "td-badge--unused"
+                                };
+
+                                var schClass = u.ScheduleStatus switch
+                                {
+                                    "Respects Schedule" or "On Track" => "td-badge--respects",
+                                    "Mostly On Time" => "td-badge--mostly",
+                                    "Needs Attention" => "td-badge--attention",
+                                    _ => "td-badge--noschedule"
+                                };
+
+                                var lastEpoch = u.LastActivityAt.HasValue
+                                    ? new DateTimeOffset(u.LastActivityAt.Value.ToUniversalTime()).ToUnixTimeSeconds()
+                                    : 0;
+                                var isCompliant = u.ScheduleStatus is "Respects Schedule" or "On Track" or "Mostly On Time";
+
+                                <tr data-search="@($"{u.Name} {u.Email} {u.Department} {u.Uid}".ToLowerInvariant())"
+                                    data-dept="@((u.Department ?? "").Trim().ToLowerInvariant())"
+                                    data-used="@(u.HasUsedTodo ? "true" : "false")"
+                                    data-regularity="@u.RegularityStatus.ToLowerInvariant()"
+                                    data-compliant="@(isCompliant ? "true" : "false")"
+                                    data-atrisk="@(u.IsAtRisk ? "true" : "false")">
+                                    <th scope="row" data-value="@u.Name">
+                                        <button type="button"
+                                                class="td-profile-btn"
+                                                onclick="openMetricsModal('@u.Uid')"
+                                                title="View Detailed Punctuality Report for @u.Name">
+                                            <span class="td-avatar-wrap">
+                                                @if (!string.IsNullOrWhiteSpace(u.ProfileImageUrl))
+                                                {
+                                                    <img src="@u.ProfileImageUrl"
+                                                         alt="@u.Name"
+                                                         class="td-avatar-img"
+                                                         loading="lazy"
+                                                         referrerpolicy="no-referrer"
+                                                         onerror="this.hidden=true; this.nextElementSibling.hidden=false;" />
+                                                    <span class="td-avatar @(u.HasUsedTodo ? "" : "td-avatar--unused")" hidden>@u.Initials</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="td-avatar @(u.HasUsedTodo ? "" : "td-avatar--unused")">@u.Initials</span>
+                                                }
+                                            </span>
+                                            <span>
+                                                <span class="td-user-name" style="display:block;">@u.Name</span>
+                                                <span class="td-user-email" style="display:block;">
+                                                    @(string.IsNullOrWhiteSpace(u.Department)
+                                                        ? (string.IsNullOrWhiteSpace(u.Email) ? u.Uid : u.Email)
+                                                        : $"{u.Department} · {u.Email}")
+                                                </span>
+                                            </span>
+                                        </button>
+                                    </th>
+
+                                    <td data-value="@u.ActiveDaysLast30Days">
+                                        <div class="td-reg-stack">
+                                            <span class="td-badge @regClass">@u.RegularityStatus</span>
+                                            @if (u.CurrentStreakDays > 0)
+                                            {
+                                                <span class="td-badge td-badge--streak" title="Longest streak: @u.LongestStreakDays days">
+                                                    🔥 @u.CurrentStreakDays d streak
+                                                </span>
+                                            }
+                                            @if (u.IsAtRisk)
+                                            {
+                                                <span class="td-badge td-badge--risk" title="@u.RiskReason">
+                                                    ⚠ At-Risk
+                                                </span>
+                                            }
+                                        </div>
+                                        @if (u.HasUsedTodo)
+                                        {
+                                            <div class="td-subline">@u.ActiveDaysLast30Days active day(s) in 30d · Best streak: @u.LongestStreakDays d</div>
+                                        }
+                                        else
+                                        {
+                                            <div class="td-subline">No todo activity recorded</div>
+                                        }
+                                    </td>
+
+                                    <td data-value="@(u.ScheduleAdherencePercent ?? -1)">
+                                        @if (u.ScheduleAdherencePercent.HasValue)
+                                        {
+                                            <div class="td-progress-box">
+                                                <div class="td-progress-meta">
+                                                    <span class="td-badge @schClass">@u.ScheduleStatus</span>
+                                                    <span>@u.ScheduleAdherencePercent%</span>
+                                                </div>
+                                                <div class="td-progress-track">
+                                                    <div class="td-progress-fill @(u.ScheduleStatus == "Needs Attention" ? "td-progress-fill--warn" : "")"
+                                                         style="width:@u.ScheduleAdherencePercent%"></div>
+                                                </div>
+                                                <div class="td-subline">
+                                                    @u.OnTimeCompletedCount on-time · @u.LateCompletedCount late · @u.OverdueCount overdue
+                                                </div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="td-badge td-badge--noschedule">@u.ScheduleStatus</span>
+                                            @if (u.HasUsedTodo)
+                                            {
+                                                <div class="td-subline">@u.UnscheduledTasksCount task(s) without due date</div>
+                                            }
+                                        }
+                                    </td>
+
+                                    <td data-value="@u.TotalTasks">
+                                        <div class="td-mini-pills">
+                                            <span class="td-mini-pill">@u.TotalTasks total</span>
+                                            @if (u.CompletedTasks > 0)
+                                            {
+                                                <span class="td-mini-pill td-mini-pill--done">@u.CompletedTasks done (@u.CompletionPercent%)</span>
+                                            }
+                                            @if (u.OverdueCount > 0)
+                                            {
+                                                <span class="td-mini-pill td-mini-pill--overdue">@u.OverdueCount overdue</span>
+                                            }
+                                        </div>
+                                    </td>
+
+                                    <td data-value="@lastEpoch">
+                                        @if (u.LastActivityAt.HasValue)
+                                        {
+                                            var localTime = u.LastActivityAt.Value.ToLocalTime();
+                                            <time datetime="@localTime.ToString("yyyy-MM-ddTHH:mm")">
+                                                @localTime.ToString("MMM dd, yyyy HH:mm")
+                                            </time>
+                                        }
+                                        else
+                                        {
+                                            <span style="color:#94a3b8;">—</span>
+                                        }
+                                    </td>
+
+                                    <td style="text-align:right">
+                                        <button type="button"
+                                                class="td-action-btn"
+                                                onclick="openMetricsModal('@u.Uid')">
+                                            View Metrics
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- PAGINATION BAR -->
+                <div class="td-pagination" id="paginationBar">
+                    <div id="paginationInfo">Showing 0 accounts</div>
+                    <div class="td-page-controls">
+                        <label for="pageSizeSelect" style="font-size:12px;">Rows:</label>
+                        <select id="pageSizeSelect" class="td-select" style="height:32px; padding:0 8px;">
+                            <option value="10">10</option>
+                            <option value="15" selected>15</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                        </select>
+                        <button type="button" class="td-page-btn" id="prevPageBtn">Prev</button>
+                        <span id="pageNumbers" style="display:inline-flex; gap:4px;"></span>
+                        <button type="button" class="td-page-btn" id="nextPageBtn">Next</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB PANEL 2: PRIVACY-SAFE INSIGHTS -->
+        <div role="tabpanel" id="panel-insights" aria-labelledby="tab-insights" hidden>
+            <div class="td-tab-body">
+                <div class="td-insights-grid">
+                    <div class="td-insight-card">
+                        <h2>Usage Regularity Distribution</h2>
+                        <p>How consistently accounts engage with their To-Do List across 30 days</p>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>Regular (3+ active days &amp; recent)</span><span>@Model.RegularUsersCount (@regularPct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill" style="width:@regularPct%"></div></div>
+                        </div>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>Occasional</span><span>@Model.OccasionalUsersCount (@occasionalPct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill" style="width:@occasionalPct%; background:#6366f1;"></div></div>
+                        </div>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>Inactive (&gt; 30 days)</span><span>@Model.InactiveUsersCount (@inactivePct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill td-progress-fill--warn" style="width:@inactivePct%"></div></div>
+                        </div>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>Never Used</span><span>@neverUsedCount (@neverUsedPct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill" style="width:@neverUsedPct%; background:#94a3b8;"></div></div>
+                        </div>
+                    </div>
+
+                    <div class="td-insight-card">
+                        <h2>Schedule Compliance Distribution</h2>
+                        <p>Whether active To-Do users complete scheduled tasks on time</p>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>Follows Schedule / On Track</span><span>@Model.ScheduleCompliantUsersCount (@compliantPct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill" style="width:@compliantPct%"></div></div>
+                        </div>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>Needs Attention (Late / Overdue)</span><span>@Model.ScheduleNeedsAttentionUsersCount (@attentionPct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill td-progress-fill--warn" style="width:@attentionPct%"></div></div>
+                        </div>
+
+                        <div class="td-bar-row">
+                            <div class="td-bar-head"><span>No Due-Date Schedule Set</span><span>@noScheduleCount (@noSchedulePct%)</span></div>
+                            <div class="td-progress-track"><div class="td-progress-fill" style="width:@noSchedulePct%; background:#94a3b8;"></div></div>
+                        </div>
+                    </div>
+
+                    <div class="td-insight-card">
+                        <h2>Top Consistent Learners</h2>
+                        <p>Highest schedule adherence &amp; active streak (click to view report)</p>
+
+                        @if (!Model.TopConsistentUsers.Any())
+                        {
+                            <p style="margin:0; font-size:13px; color:#94a3b8;">No active learners recorded yet.</p>
+                        }
+                        else
+                        {
+                            <div class="td-leader-list">
+                                @{ var rank = 1; }
+                                @foreach (var leader in Model.TopConsistentUsers)
+                                {
+                                    var scoreVal = leader.ScheduleAdherencePercent ?? leader.CompletionPercent;
+                                    <button type="button" class="td-leader-item" onclick="openMetricsModal('@leader.Uid')">
+                                        <span class="td-leader-left">
+                                            <span class="td-leader-rank">@rank</span>
+                                            <span class="td-avatar-wrap" style="width:34px; height:34px;">
+                                                @if (!string.IsNullOrWhiteSpace(leader.ProfileImageUrl))
+                                                {
+                                                    <img src="@leader.ProfileImageUrl"
+                                                         alt="@leader.Name"
+                                                         class="td-avatar-img"
+                                                         style="width:34px; height:34px;"
+                                                         loading="lazy"
+                                                         referrerpolicy="no-referrer"
+                                                         onerror="this.hidden=true; this.nextElementSibling.hidden=false;" />
+                                                    <span class="td-avatar" style="width:34px; height:34px; font-size:11px;" hidden>@leader.Initials</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="td-avatar" style="width:34px; height:34px; font-size:11px;">@leader.Initials</span>
+                                                }
+                                            </span>
+                                            <span>
+                                                <span class="td-user-name" style="display:block; font-size:13px;">@leader.Name</span>
+                                                <span class="td-user-email" style="display:block; font-size:11px;">
+                                                    @leader.ActiveDaysLast30Days active days · 🔥 @leader.CurrentStreakDays d streak
+                                                </span>
+                                            </span>
+                                        </span>
+                                        <span class="td-badge td-badge--regular">@scoreVal%</span>
+                                    </button>
+                                    rank++;
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    @if (Model.DepartmentInsights.Any())
+                    {
+                        <div class="td-insight-card">
+                            <h2>Department Compliance Comparison</h2>
+                            <p>Schedule respect rate and adoption across departments</p>
+
+                            @foreach (var dept in Model.DepartmentInsights)
+                            {
+                                <div class="td-bar-row">
+                                    <div class="td-bar-head">
+                                        <span>@dept.Department (@dept.ActiveAccounts/@dept.TotalAccounts active)</span>
+                                        <span>@dept.AdherencePercent%</span>
+                                    </div>
+                                    <div class="td-progress-track">
+                                        <div class="td-progress-fill" style="width:@dept.AdherencePercent%"></div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </section>
 </div>
 
+<!-- ============ DETAILED PUNCTUALITY REPORT MODAL ============ -->
+<dialog id="metricsDialog" class="td-dialog" closedby="any" aria-labelledby="metricsDialogTitle">
+    <div class="td-report-head">
+        <div class="td-report-head-left">
+            <span class="td-report-head-icon" aria-hidden="true">👤</span>
+            <h1 id="metricsDialogTitle" class="td-dialog-title">Detailed Punctuality Report</h1>
+        </div>
+        <button type="button" class="td-dialog-close" command="close" commandfor="metricsDialog" aria-label="Close report">✕</button>
+    </div>
+
+    <div class="td-report-body">
+        <div class="td-report-profile">
+            <div class="td-report-avatar-wrap" id="mdAvatarWrap"></div>
+            <div>
+                <h2 class="td-report-name" id="mdUserName">—</h2>
+                <p class="td-report-dept" id="mdUserSub">—</p>
+                <div class="td-report-badges">
+                    <span class="td-status-pill td-status-pill--active" id="mdStatusPill">Active</span>
+                    <span class="td-badge td-badge--streak" id="mdStreakPill">🔥 0d streak</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="td-report-shield">
+            <span aria-hidden="true">🛡</span>
+            <span>Data is filtered for privacy. No task titles or personal content are displayed.</span>
+        </div>
+
+        <div class="td-report-stats">
+            <div class="td-report-stat td-stat--neutral">
+                <span>Total Tasks</span>
+                <strong id="mdTotalTasks">0</strong>
+            </div>
+            <div class="td-report-stat td-stat--ontime">
+                <span>On Time</span>
+                <strong id="mdOnTime">0</strong>
+            </div>
+            <div class="td-report-stat td-stat--late">
+                <span>Late / Overdue</span>
+                <strong id="mdLateOverdue">0</strong>
+            </div>
+        </div>
+
+        <div class="td-chart-card">
+            <div class="td-chart-head">
+                <span class="td-chart-title" id="mdChartTitle">Regularity (Weekly Performance)</span>
+                <div class="td-chart-head-right">
+                    <div class="td-range-switch" role="group" aria-label="Chart timeframe">
+                        <button type="button" class="td-range-btn" data-chart-range="7d" aria-pressed="true">7D</button>
+                        <button type="button" class="td-range-btn" data-chart-range="30d" aria-pressed="false">30D</button>
+                    </div>
+                    <span class="td-chart-pct" id="mdWeeklyPct">—</span>
+                </div>
+            </div>
+
+            <svg id="mdWeeklySvg" class="td-chart-svg" viewBox="0 0 460 175" role="img" aria-label="Punctuality performance chart"></svg>
+
+            <div class="td-chart-foot">
+                <span>Active Days: <strong id="mdActiveDays">0d / 7d · 0d / 30d</strong></span>
+                <span>Best Streak: <strong id="mdBestStreak">0d</strong></span>
+                <span>Last Active: <strong id="mdLastActive">—</strong></span>
+            </div>
+        </div>
+    </div>
+</dialog>
+
+@section Scripts {
+    <script>
+        (() => {
+            const summaryData = @Html.Raw(metricsJson);
+            const summaryMap = new Map(summaryData.map(u => [u.uid, u]));
+            const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+            const statusLive = document.getElementById('tableSortStatus');
+
+            // =====================================================
+            // 1. TABS
+            // =====================================================
+            const tabs = [...document.querySelectorAll('.td-tablist [role="tab"]')];
+            const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+
+            function activateTab(selectedTab, moveFocus = false) {
+                for (const tab of tabs) {
+                    const isSelected = tab === selectedTab;
+                    tab.setAttribute('aria-selected', String(isSelected));
+                    tab.toggleAttribute('focusgroupstart', isSelected);
+                }
+                for (const panel of panels) {
+                    const match = panel.getAttribute('aria-labelledby') === selectedTab.id;
+                    panel.hidden = !match;
+                    if (match) panel.setAttribute('tabindex', '0');
+                    else panel.removeAttribute('tabindex');
+                }
+                if (moveFocus) selectedTab.focus();
+            }
+
+            tabs.forEach((tab, idx) => {
+                tab.addEventListener('click', () => activateTab(tab));
+                tab.addEventListener('keydown', (e) => {
+                    if (Object.hasOwn(HTMLElement.prototype, 'focusGroup')) return;
+                    let next = null;
+                    if (e.key === 'ArrowRight') next = tabs[(idx + 1) % tabs.length];
+                    else if (e.key === 'ArrowLeft') next = tabs[(idx - 1 + tabs.length) % tabs.length];
+                    else if (e.key === 'Home') next = tabs[0];
+                    else if (e.key === 'End') next = tabs[tabs.length - 1];
+                    if (next) {
+                        e.preventDefault();
+                        activateTab(next, true);
+                    }
+                });
+            });
+
+            // =====================================================
+            // 2. FILTERING + PAGINATION + SORTING
+            // =====================================================
+            let activeFilter = '@(Model.ActiveTodoUsers > 0 ? "used" : "all")';
+            let currentPage = 1;
+            let pageSize = 15;
+
+            const usageTable = document.getElementById('usageTable');
+            const usageSearch = document.getElementById('usageSearch');
+            const deptFilter = document.getElementById('deptFilter');
+            const usageChips = [...document.querySelectorAll('[data-usage-filter]')];
+            const pageSizeSelect = document.getElementById('pageSizeSelect');
+            const paginationInfo = document.getElementById('paginationInfo');
+            const pageNumbers = document.getElementById('pageNumbers');
+            const prevPageBtn = document.getElementById('prevPageBtn');
+            const nextPageBtn = document.getElementById('nextPageBtn');
+
+            function getMatchingRows() {
+                const q = (usageSearch?.value || '').trim().toLowerCase();
+                const dept = deptFilter?.value || 'all';
+                const tbody = usageTable?.tBodies[0];
+                if (!tbody) return [];
+
+                return [...tbody.rows].filter(row => {
+                    const matchQ = !q || row.dataset.search.includes(q);
+                    const matchDept = dept === 'all' || row.dataset.dept === dept;
+                    let matchChip = true;
+                    if (activeFilter === 'used') matchChip = row.dataset.used === 'true';
+                    else if (activeFilter === 'regular') matchChip = row.dataset.regularity === 'regular';
+                    else if (activeFilter === 'compliant') matchChip = row.dataset.used === 'true' && row.dataset.compliant === 'true';
+                    else if (activeFilter === 'atrisk') matchChip = row.dataset.atrisk === 'true';
+                    return matchQ && matchDept && matchChip;
+                });
+            }
+
+            function renderTablePage() {
+                const tbody = usageTable?.tBodies[0];
+                if (!tbody) return;
+
+                const matching = getMatchingRows();
+                const total = matching.length;
+                const totalPages = Math.max(1, Math.ceil(total / pageSize));
+                if (currentPage > totalPages) currentPage = totalPages;
+
+                const startIdx = (currentPage - 1) * pageSize;
+                const endIdx = startIdx + pageSize;
+                const visibleSet = new Set(matching.slice(startIdx, endIdx));
+
+                for (const row of tbody.rows) {
+                    row.style.display = visibleSet.has(row) ? '' : 'none';
+                }
+
+                if (total === 0) {
+                    paginationInfo.textContent = 'Showing 0 accounts';
+                } else {
+                    const from = startIdx + 1;
+                    const to = Math.min(endIdx, total);
+                    paginationInfo.textContent = `Showing ${from}–${to} of ${total} accounts`;
+                }
+
+                prevPageBtn.disabled = currentPage <= 1;
+                nextPageBtn.disabled = currentPage >= totalPages;
+
+                pageNumbers.replaceChildren();
+                for (let p = 1; p <= totalPages; p++) {
+                    if (totalPages > 7 && p !== 1 && p !== totalPages && Math.abs(p - currentPage) > 1) {
+                        if (p === 2 || p === totalPages - 1) {
+                            const dots = document.createElement('span');
+                            dots.textContent = '…';
+                            dots.style.padding = '0 4px';
+                            pageNumbers.appendChild(dots);
+                        }
+                        continue;
+                    }
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'td-page-btn';
+                    btn.textContent = String(p);
+                    if (p === currentPage) btn.setAttribute('aria-current', 'page');
+                    btn.addEventListener('click', () => {
+                        currentPage = p;
+                        renderTablePage();
+                    });
+                    pageNumbers.appendChild(btn);
+                }
+            }
+
+            usageSearch?.addEventListener('input', () => { currentPage = 1; renderTablePage(); });
+            deptFilter?.addEventListener('change', () => { currentPage = 1; renderTablePage(); });
+            pageSizeSelect?.addEventListener('change', () => {
+                pageSize = Number(pageSizeSelect.value) || 15;
+                currentPage = 1;
+                renderTablePage();
+            });
+            prevPageBtn?.addEventListener('click', () => {
+                if (currentPage > 1) { currentPage--; renderTablePage(); }
+            });
+            nextPageBtn?.addEventListener('click', () => {
+                currentPage++;
+                renderTablePage();
+            });
+
+            usageChips.forEach(chip => {
+                chip.addEventListener('click', () => {
+                    activeFilter = chip.dataset.usageFilter;
+                    usageChips.forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
+                    currentPage = 1;
+                    renderTablePage();
+                });
+            });
+
+            function reorderRows(tbody, orderedRows) {
+                if (typeof tbody.moveBefore === 'function') {
+                    for (const row of orderedRows) tbody.moveBefore(row, null);
+                } else {
+                    for (const row of orderedRows) tbody.appendChild(row);
+                }
+            }
+
+            function sortTableByButton(table, button) {
+                const th = button.closest('th');
+                const tbody = table.tBodies[0];
+                if (!th || !tbody) return;
+
+                const direction = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+                for (const header of table.tHead.rows[0].cells) {
+                    header.removeAttribute('aria-sort');
+                }
+                th.setAttribute('aria-sort', direction);
+
+                const colIndex = th.cellIndex;
+                const type = th.dataset.type || 'text';
+                const factor = direction === 'ascending' ? 1 : -1;
+
+                const rows = [...tbody.rows].sort((a, b) => {
+                    const rawA = a.cells[colIndex]?.dataset.value ?? a.cells[colIndex]?.textContent.trim() ?? '';
+                    const rawB = b.cells[colIndex]?.dataset.value ?? b.cells[colIndex]?.textContent.trim() ?? '';
+                    if (type === 'number') {
+                        return factor * (Number(rawA) - Number(rawB));
+                    }
+                    return factor * collator.compare(rawA, rawB);
+                });
+
+                const applySort = () => {
+                    reorderRows(tbody, rows);
+                    currentPage = 1;
+                    renderTablePage();
+                };
+
+                if (typeof table.startViewTransition === 'function') {
+                    table.startViewTransition(applySort);
+                } else {
+                    applySort();
+                }
+
+                statusLive.textContent = `Sorted by ${button.textContent.trim()}, ${direction}, ${rows.length} rows`;
+            }
+
+            if (usageTable) {
+                usageTable.addEventListener('command', (event) => {
+                    if (event.command === '--sort') {
+                        sortTableByButton(usageTable, event.source);
+                    }
+                });
+
+                if (!('commandForElement' in HTMLButtonElement.prototype)) {
+                    for (const btn of usageTable.tHead.querySelectorAll('button[command="--sort"]')) {
+                        btn.addEventListener('click', () => sortTableByButton(usageTable, btn));
+                    }
+                }
+                renderTablePage();
+            }
+
+            // =====================================================
+            // 3. NATIVE DIALOG + FALLBACKS
+            // =====================================================
+            const metricsDialog = document.getElementById('metricsDialog');
+
+            if (!('commandForElement' in HTMLButtonElement.prototype)) {
+                for (const btn of document.querySelectorAll('button[command="close"]')) {
+                    btn.addEventListener('click', () => {
+                        document.getElementById(btn.getAttribute('commandfor'))?.close();
+                    });
+                }
+            }
+
+            if (!('closedBy' in HTMLDialogElement.prototype) && metricsDialog) {
+                const outside = (e, dlg) => {
+                    const r = dlg.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                metricsDialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, metricsDialog); });
+                metricsDialog.addEventListener('pointerup', (e) => {
+                    if (pressedOutside && outside(e, metricsDialog)) metricsDialog.close();
+                });
+            }
+
+            metricsDialog?.addEventListener('close', () => { metricsDialog.returnValue = ''; });
+
+            // =====================================================
+            // 4. 7D / 30D SVG SMOOTH CURVE CHART RENDERER
+            // =====================================================
+            let currentModalUser = null;
+            let currentChartRange = '7d';
+            const rangeButtons = [...document.querySelectorAll('[data-chart-range]')];
+
+            function buildSmoothPath(pts) {
+                if (pts.length === 0) return '';
+                if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+                let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const p0 = pts[Math.max(0, i - 1)];
+                    const p1 = pts[i];
+                    const p2 = pts[i + 1];
+                    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+
+                    const cp1x = p1.x + (p2.x - p0.x) / 6;
+                    const cp1y = p1.y + (p2.y - p0.y) / 6;
+                    const cp2x = p2.x - (p3.x - p1.x) / 6;
+                    const cp2y = p2.y - (p3.y - p1.y) / 6;
+                    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+                }
+                return d;
+            }
+
+            function renderPerformanceChart(points) {
+                const svg = document.getElementById('mdWeeklySvg');
+                const ns = 'http://www.w3.org/2000/svg';
+                svg.replaceChildren();
+
+                const list = Array.isArray(points) && points.length > 0
+                    ? points
+                    : [{ dayLabel: 'Today', fullDateLabel: 'Today', scorePercent: 0, tasksCount: 0 }];
+
+                const W = 460, H = 175;
+                const padL = 36, padR = 14, padT = 14, padB = 28;
+                const plotW = W - padL - padR;
+                const plotH = H - padT - padB;
+
+                const minScore = Math.min(...list.map(p => p.scorePercent));
+                const yMin = minScore >= 50 ? 50 : 0;
+                const yMax = 100;
+                const ticks = yMin === 50 ? [50, 60, 70, 80, 90, 100] : [0, 25, 50, 75, 100];
+
+                const defs = document.createElementNS(ns, 'defs');
+                const grad = document.createElementNS(ns, 'linearGradient');
+                grad.setAttribute('id', 'tdChartAreaGrad');
+                grad.setAttribute('x1', '0');
+                grad.setAttribute('y1', '0');
+                grad.setAttribute('x2', '0');
+                grad.setAttribute('y2', '1');
+                const stop1 = document.createElementNS(ns, 'stop');
+                stop1.setAttribute('offset', '0%');
+                stop1.setAttribute('stop-color', '#5b4ee5');
+                stop1.setAttribute('stop-opacity', '0.26');
+                const stop2 = document.createElementNS(ns, 'stop');
+                stop2.setAttribute('offset', '100%');
+                stop2.setAttribute('stop-color', '#5b4ee5');
+                stop2.setAttribute('stop-opacity', '0.02');
+                grad.append(stop1, stop2);
+                defs.appendChild(grad);
+                svg.appendChild(defs);
+
+                for (const t of ticks) {
+                    const ratio = (t - yMin) / (yMax - yMin);
+                    const y = padT + plotH - ratio * plotH;
+
+                    const line = document.createElementNS(ns, 'line');
+                    line.setAttribute('x1', padL);
+                    line.setAttribute('x2', W - padR);
+                    line.setAttribute('y1', y.toFixed(1));
+                    line.setAttribute('y2', y.toFixed(1));
+                    line.setAttribute('stroke', t === yMin ? '#cbd5e1' : '#e2e8f0');
+                    line.setAttribute('stroke-width', '1');
+                    svg.appendChild(line);
+
+                    const lbl = document.createElementNS(ns, 'text');
+                    lbl.setAttribute('x', padL - 8);
+                    lbl.setAttribute('y', (y + 4).toFixed(1));
+                    lbl.setAttribute('text-anchor', 'end');
+                    lbl.setAttribute('font-size', '11');
+                    lbl.setAttribute('fill', '#64748b');
+                    lbl.textContent = String(t);
+                    svg.appendChild(lbl);
+                }
+
+                const coords = list.map((p, i) => {
+                    const x = list.length === 1
+                        ? padL + plotW / 2
+                        : padL + (i / (list.length - 1)) * plotW;
+                    const clamped = Math.max(yMin, Math.min(yMax, p.scorePercent));
+                    const y = padT + plotH - ((clamped - yMin) / (yMax - yMin)) * plotH;
+                    return { x, y, idx: i, raw: p };
+                });
+
+                const lineD = buildSmoothPath(coords);
+                const baseY = padT + plotH;
+                const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${baseY} L ${coords[0].x.toFixed(1)} ${baseY} Z`;
+
+                const areaPath = document.createElementNS(ns, 'path');
+                areaPath.setAttribute('d', areaD);
+                areaPath.setAttribute('fill', 'url(#tdChartAreaGrad)');
+                svg.appendChild(areaPath);
+
+                const strokePath = document.createElementNS(ns, 'path');
+                strokePath.setAttribute('d', lineD);
+                strokePath.setAttribute('fill', 'none');
+                strokePath.setAttribute('stroke', '#5b4ee5');
+                strokePath.setAttribute('stroke-width', '2.5');
+                strokePath.setAttribute('stroke-linecap', 'round');
+                svg.appendChild(strokePath);
+
+                const showEvery = list.length > 10 ? 5 : 1;
+                for (const pt of coords) {
+                    const circle = document.createElementNS(ns, 'circle');
+                    circle.setAttribute('cx', pt.x.toFixed(1));
+                    circle.setAttribute('cy', pt.y.toFixed(1));
+                    circle.setAttribute('r', list.length > 10 ? '2.8' : '4');
+                    circle.setAttribute('fill', '#ffffff');
+                    circle.setAttribute('stroke', '#5b4ee5');
+                    circle.setAttribute('stroke-width', list.length > 10 ? '2' : '2.5');
+                    const title = document.createElementNS(ns, 'title');
+                    title.textContent = `${pt.raw.fullDateLabel || pt.raw.dayLabel}: ${pt.raw.scorePercent}% (${pt.raw.tasksCount} task activity)`;
+                    circle.appendChild(title);
+                    svg.appendChild(circle);
+
+                    const isEdgeOrStep = pt.idx === 0 || pt.idx === coords.length - 1 || pt.idx % showEvery === 0;
+                    if (isEdgeOrStep) {
+                        const xLbl = document.createElementNS(ns, 'text');
+                        xLbl.setAttribute('x', pt.x.toFixed(1));
+                        xLbl.setAttribute('y', H - 6);
+                        xLbl.setAttribute('text-anchor', 'middle');
+                        xLbl.setAttribute('font-size', '10.5');
+                        xLbl.setAttribute('font-weight', '600');
+                        xLbl.setAttribute('fill', '#64748b');
+                        xLbl.textContent = pt.raw.dayLabel;
+                        svg.appendChild(xLbl);
+                    }
+                }
+            }
+
+            function updateModalChart() {
+                if (!currentModalUser) return;
+                const is30 = currentChartRange === '30d';
+                document.getElementById('mdChartTitle').textContent = is30
+                    ? 'Regularity (30-Day Trend)'
+                    : 'Regularity (Weekly Performance)';
+                const pts = is30 ? currentModalUser.monthlyPerformance : currentModalUser.weeklyPerformance;
+                renderPerformanceChart(pts);
+            }
+
+            rangeButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentChartRange = btn.dataset.chartRange;
+                    rangeButtons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+                    updateModalChart();
+                });
+            });
+
+            window.openMetricsModal = function (uid) {
+                const u = summaryMap.get(uid);
+                if (!u || !metricsDialog) return;
+                currentModalUser = u;
+                currentChartRange = '7d';
+                rangeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.chartRange === '7d')));
+
+                const avatarWrap = document.getElementById('mdAvatarWrap');
+                avatarWrap.replaceChildren();
+                const fallbackDiv = document.createElement('div');
+                fallbackDiv.className = 'td-report-avatar-fallback';
+                fallbackDiv.textContent = u.initials;
+
+                if (u.profileImageUrl) {
+                    const img = document.createElement('img');
+                    img.src = u.profileImageUrl;
+                    img.alt = u.name;
+                    img.className = 'td-report-avatar-img';
+                    img.referrerPolicy = 'no-referrer';
+                    fallbackDiv.hidden = true;
+                    img.onerror = () => {
+                        img.hidden = true;
+                        fallbackDiv.hidden = false;
+                    };
+                    avatarWrap.appendChild(img);
+                }
+                avatarWrap.appendChild(fallbackDiv);
+
+                document.getElementById('mdUserName').textContent = u.name;
+                const subParts = [];
+                if (u.department) subParts.push(u.department);
+                if (u.email) subParts.push(u.email);
+                document.getElementById('mdUserSub').textContent = subParts.length > 0 ? subParts.join(' · ') : u.uid;
+
+                const pill = document.getElementById('mdStatusPill');
+                pill.className = 'td-status-pill';
+                if (u.regularityStatus === 'Regular') {
+                    pill.classList.add('td-status-pill--active');
+                    pill.textContent = 'Active · Regular';
+                } else if (u.regularityStatus === 'Occasional') {
+                    pill.classList.add('td-status-pill--occasional');
+                    pill.textContent = 'Active · Occasional';
+                } else if (u.regularityStatus === 'Inactive') {
+                    pill.classList.add('td-status-pill--inactive');
+                    pill.textContent = 'Inactive (>30d)';
+                } else {
+                    pill.classList.add('td-status-pill--unused');
+                    pill.textContent = 'Not Used Yet';
+                }
+
+                const streakPill = document.getElementById('mdStreakPill');
+                streakPill.textContent = `🔥 ${u.currentStreak}d streak`;
+
+                document.getElementById('mdTotalTasks').textContent = String(u.totalTasks);
+                document.getElementById('mdOnTime').textContent = String(u.onTimeCompleted);
+                document.getElementById('mdLateOverdue').textContent = String(u.lateCompleted + u.overdueCount);
+
+                document.getElementById('mdWeeklyPct').textContent = u.scheduleAdherencePercent !== null
+                    ? `${u.scheduleAdherencePercent}%`
+                    : `${u.completionPercent}%`;
+
+                document.getElementById('mdActiveDays').textContent = `${u.activeDays7d}d / 7d · ${u.activeDays30d}d / 30d`;
+                document.getElementById('mdBestStreak').textContent = `${u.longestStreak} day(s)`;
+                document.getElementById('mdLastActive').textContent = u.lastActivityText;
+
+                updateModalChart();
+                metricsDialog.showModal();
+            };
+
+            // =====================================================
+            // 5. EXPORT PRIVACY-SAFE CSV
+            // =====================================================
+            window.exportTelemetryCsv = function () {
+                const rows = [[
+                    'Name', 'Email', 'Department', 'UID', 'Uses To-Do', 'Regularity',
+                    'Current Streak (Days)', 'Longest Streak (Days)', 'At-Risk', 'Risk Reason',
+                    'Active Days (7d)', 'Active Days (30d)', 'Total Active Days',
+                    'Schedule Status', 'Schedule Adherence %',
+                    'Total Tasks', 'Completed Tasks', 'On-Time', 'Late', 'Overdue', 'Last Active'
+                ]];
+                for (const u of summaryData) {
+                    rows.push([
+                        u.name,
+                        u.email,
+                        u.department,
+                        u.uid,
+                        u.hasUsedTodo ? 'Yes' : 'No',
+                        u.regularityStatus,
+                        String(u.currentStreak),
+                        String(u.longestStreak),
+                        u.isAtRisk ? 'Yes' : 'No',
+                        u.riskReason,
+                        String(u.activeDays7d),
+                        String(u.activeDays30d),
+                        String(u.totalActiveDays),
+                        u.scheduleStatus,
+                        u.scheduleAdherencePercent !== null ? `${u.scheduleAdherencePercent}%` : 'N/A',
+                        String(u.totalTasks),
+                        String(u.completedTasks),
+                        String(u.onTimeCompleted),
+                        String(u.lateCompleted),
+                        String(u.overdueCount),
+                        u.lastActivityText
+                    ]);
+                }
+                const csv = rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+                a.download = 'todo-usage-compliance-report.csv';
+                a.click();
+            };
+        })();
+    </script>
+}
