@@ -41,11 +41,53 @@ namespace EduNestAdmin.Controllers
                 .OrderBy(l => l.Category, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var counts = await Task.WhenAll(
+            var statsList = await Task.WhenAll(
                 libraries.Select(async l =>
-                    (l.Id, Count: string.IsNullOrWhiteSpace(l.Id) ? 0 : (await _firebase.GetLessons(l.Id)).Count)));
+                {
+                    var id = l.Id ?? "";
+                    var lessons = string.IsNullOrWhiteSpace(id)
+                        ? new List<LessonViewModel>()
+                        : await _firebase.GetLessons(id);
 
-            ViewBag.LessonCounts = counts.ToDictionary(x => x.Id ?? "", x => x.Count);
+                    int docCount = lessons.Count;
+                    int subjectCount = lessons
+                        .Select(x => x.SubjectName?.Trim())
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .Count();
+
+                    long bytes = lessons.Sum(x => x.FileSizeBytes ?? 0);
+                    DateTime? latest = lessons
+                        .Where(x => x.CreatedAt.HasValue)
+                        .Select(x => x.CreatedAt!.Value)
+                        .DefaultIfEmpty()
+                        .Max();
+
+                    if (latest == DateTime.MinValue) latest = null;
+
+                    return (Id: id, DocCount: docCount, SubjectCount: subjectCount, Bytes: bytes, Latest: latest);
+                }));
+
+            string FormatBytes(long bytes)
+            {
+                if (bytes <= 0) return "0 MB";
+                if (bytes < 1024 * 1024) return $"{Math.Max(1, bytes / 1024.0):0} KB";
+                if (bytes < 1024L * 1024 * 1024) return $"{bytes / 1024.0 / 1024.0:0.0} MB";
+                return $"{bytes / 1024.0 / 1024.0 / 1024.0:0.00} GB";
+            }
+
+            ViewBag.LessonCounts = statsList.ToDictionary(x => x.Id, x => x.DocCount);
+            ViewBag.SubjectCounts = statsList.ToDictionary(x => x.Id, x => x.SubjectCount);
+            ViewBag.StorageLabels = statsList.ToDictionary(x => x.Id, x => FormatBytes(x.Bytes));
+            ViewBag.LatestDates = statsList.ToDictionary(x => x.Id, x => x.Latest);
+
+            ViewBag.ActiveCount = statsList.Count(x => x.DocCount > 0);
+            ViewBag.TotalStorageLabel = FormatBytes(statsList.Sum(x => x.Bytes));
+
+            ViewBag.FirstLibraryId = libraries
+                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.Id) && statsList.Any(s => s.Id == l.Id && s.DocCount > 0))?.Id
+                ?? libraries.FirstOrDefault()?.Id;
+
             return View(libraries);
         }
 
@@ -173,6 +215,20 @@ namespace EduNestAdmin.Controllers
             var allLibraries = (await _firebase.GetLibraries())
                 .OrderBy(l => l.Category, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            var countTasks = allLibraries.Select(async l =>
+            {
+                if (l.Id == subjectId)
+                    return (Id: l.Id ?? "", Count: lessons.Count);
+
+                int cnt = string.IsNullOrWhiteSpace(l.Id)
+                    ? 0
+                    : (await _firebase.GetLessons(l.Id)).Count;
+
+                return (Id: l.Id ?? "", Count: cnt);
+            });
+            var countResults = await Task.WhenAll(countTasks);
+            ViewBag.LibraryCounts = countResults.ToDictionary(x => x.Id, x => x.Count);
 
             ViewBag.SubjectId = subjectId;
             ViewBag.CategoryName = subject.Category;
@@ -483,7 +539,6 @@ namespace EduNestAdmin.Controllers
                 TempData["SuccessMessage"] = $"\"{model.Title}\" updated successfully.";
             }
 
-            // រក្សាទុក Generation / Type ថ្មីចូល Firestore library_settings/config ដោយស្វ័យប្រវត្តិ
             await _firebase.EnsureLibrarySettingValuesAsync(model.Generation, model.Type);
 
             return RedirectToAction(nameof(Lessons), new { subjectId });
