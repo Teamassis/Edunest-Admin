@@ -1,4 +1,5 @@
 ﻿@model List<EduNestAdmin.Models.LessonViewModel>
+@using System.Text.RegularExpressions
 
 @{
     ViewData["Title"] = "Library";
@@ -9,6 +10,9 @@
     List<EduNestAdmin.Models.LibraryViewModel> allLibraries =
         ViewBag.AllLibraries ?? new List<EduNestAdmin.Models.LibraryViewModel>();
 
+    Dictionary<string, int> libraryCounts =
+        ViewBag.LibraryCounts as Dictionary<string, int> ?? new Dictionary<string, int>();
+
     List<string> existingGenerations = ViewBag.ExistingGenerations ?? new List<string>();
     List<string> existingTypes = ViewBag.ExistingTypes ?? new List<string>();
     List<string> existingSubjects = ViewBag.ExistingSubjects ?? new List<string>();
@@ -16,17 +20,47 @@
     List<string> managedGenerations = ViewBag.ManagedGenerations ?? new List<string>();
     List<string> managedTypes = ViewBag.ManagedTypes ?? new List<string>();
 
+    var allDocs = Model ?? new List<EduNestAdmin.Models.LessonViewModel>();
+
+    var filterGenerations = existingGenerations
+        .Where(x => !string.Equals(x, "All Generations", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
     const string AddNewValue = "__new__";
 
     string FormatGenLabel(string? g) =>
         string.IsNullOrWhiteSpace(g) ? "All Generations" : g.Trim();
 
-    (string bg, string fg, string icon) FormatStyle(string lessonType) => lessonType switch
+    string ShortGenBadge(string? g)
     {
-        "PDF" => ("#eaf1fd", "#3b6fd6", "📄"),
-        "Image" => ("#f3e8ff", "#8b5cf6", "🖼️"),
-        _ => ("#eafaf1", "#2e9e5b", "📝"),
-    };
+        var clean = (g ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(clean) ||
+            clean.Equals("All Generations", StringComparison.OrdinalIgnoreCase))
+            return "ALL";
+
+        var m = Regex.Match(clean, @"\d+");
+        if (m.Success) return "G" + m.Value;
+        return clean.Length <= 4 ? clean.ToUpperInvariant() : clean[..4].ToUpperInvariant();
+    }
+
+    (string accent, string gradStart, string gradEnd) CoverPalette(string? docType)
+    {
+        var t = (docType ?? "").ToLowerInvariant();
+        if (t.Contains("textbook") || t.Contains("book"))
+        {
+            if (t.Contains("thesis"))
+                return ("#1d4ed8", "#eff6ff", "#dbeafe");
+            return ("#e11d48", "#fff1f2", "#ffe4e6");
+        }
+        if (t.Contains("thesis") || t.Contains("slide"))
+            return ("#6d28d9", "#f5f3ff", "#ede9fe");
+        if (t.Contains("proposal"))
+            return ("#0284c7", "#f0f9ff", "#e0f2fe");
+        if (t.Contains("hw") || t.Contains("homework") || t.Contains("exam") || t.Contains("midterm") || t.Contains("final"))
+            return ("#059669", "#ecfdf5", "#d1fae5");
+
+        return ("#16314f", "#f8fafc", "#e2e8f0");
+    }
 
     List<string> GetCurrentImages(EduNestAdmin.Models.LessonViewModel l)
     {
@@ -51,86 +85,38 @@
     }
 }
 
-<style>
-    .doc-badges-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-    }
-    .doc-type-pill {
-        background: #ede9fe;
-        color: #5b47fb;
-        font-size: 0.78rem;
-        font-weight: 700;
-        padding: 4px 10px;
-        border-radius: 999px;
-        line-height: 1.45;
-    }
-    .doc-gen-pill {
-        background: #f1f5f9;
-        color: #475569;
-        font-size: 0.78rem;
-        font-weight: 600;
-        padding: 4px 10px;
-        border-radius: 999px;
-        line-height: 1.45;
-    }
-    .doc-title {
-        line-height: 1.55;
-        overflow-wrap: anywhere;
-        margin-top: 4px;
-        margin-bottom: 6px;
-    }
-    .doc-subject-line, .doc-author-line {
-        font-size: 0.85rem;
-        color: #64748b;
-        line-height: 1.55;
-        overflow-wrap: anywhere;
-    }
-    .doc-subject-line strong, .doc-author-line strong {
-        color: #334155;
-        font-weight: 600;
-    }
-</style>
-
-@if (TempData["SuccessMessage"] != null)
-{
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        @TempData["SuccessMessage"]
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-}
-@if (TempData["ErrorMessage"] != null)
-{
-    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-        @TempData["ErrorMessage"]
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-}
-
-<!-- ============ HEADER (unchanged) ============ -->
+<!-- ============ HEADER ============ -->
 <div class="page-header">
     <h1 class="page-title">Hierarchical Department Library</h1>
     <p class="page-subtitle">Multi-department books, slides, and Gen repositories</p>
 </div>
 
-<!-- ============ DEPARTMENT TABS (unchanged) ============ -->
+<!-- ============ DEPARTMENT TABS (with each faculty's own Icon + count) ============ -->
 <div class="dept-tabs">
     @foreach (var lib in allLibraries)
     {
+        var deptCount = (!string.IsNullOrWhiteSpace(lib.Id) && libraryCounts.TryGetValue(lib.Id, out var c)) ? c : 0;
         <a asp-action="Lessons" asp-route-subjectId="@lib.Id"
            class="dept-tab @(lib.Id == subjectId ? "active" : "")">
-            @lib.Category
+            @if (!string.IsNullOrWhiteSpace(lib.Image))
+            {
+                <img src="@lib.Image" alt="@lib.Category" class="dept-tab-icon" />
+            }
+            else
+            {
+                <span class="dept-tab-icon-fallback">🏛️</span>
+            }
+            <span>@lib.Category</span>
+            <span class="dept-count">@deptCount</span>
         </a>
     }
 </div>
 
-<!-- ============ TOOLBAR (unchanged) ============ -->
+<!-- ============ TOOLBAR (Gen tabs + Search + Grid/List + Sort + All Types + Manage + Add) ============ -->
 <div class="lib-toolbar">
     <div class="gen-tabs" id="genTabs">
         <button type="button" class="gen-tab active" data-gen="">All Generations</button>
-        @foreach (var g in existingGenerations.Where(x => !string.Equals(x, "All Generations", StringComparison.OrdinalIgnoreCase)))
+        @foreach (var g in filterGenerations)
         {
             <button type="button" class="gen-tab" data-gen="@g">@FormatGenLabel(g)</button>
         }
@@ -139,6 +125,32 @@
     <div class="lib-filters">
         <input type="text" id="searchBox" class="lib-search" placeholder="Search title, subject, author..." />
 
+        <!-- Grid View / List View -->
+        <div class="lib-view-toggle">
+            <button type="button" id="docGridViewBtn" class="lib-view-btn active" title="Grid View">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+                Grid
+            </button>
+            <button type="button" id="docListViewBtn" class="lib-view-btn" title="List View">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
+                    <circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" />
+                </svg>
+                List
+            </button>
+        </div>
+
+        <!-- Sort (Newest / A-Z / Z-A) -->
+        <select id="docSortSelect" class="lib-type-select">
+            <option value="recent">Newest First</option>
+            <option value="az">Sort: A – Z</option>
+            <option value="za">Sort: Z – A</option>
+        </select>
+
+        <!-- All Types Filter -->
         <select id="typeFilter" class="lib-type-select">
             <option value="">All Types</option>
             @foreach (var t in existingTypes)
@@ -157,12 +169,18 @@
     </div>
 </div>
 
-<!-- ============ DOCUMENT COUNT & GRID ============ -->
-<p class="lib-showing" id="showingText" data-category="@categoryName">
-    Showing <strong class="text-dark">@(Model?.Count ?? 0)</strong> documents in <strong class="text-dark">@categoryName</strong>
-</p>
+<!-- ============ SUBBAR + DOCUMENT GRID / LIST (NO RIGHT BAR) ============ -->
+<div class="lib-subbar">
+    <p class="lib-showing" id="showingText" data-category="@categoryName">
+        Showing <strong class="text-dark">@allDocs.Count</strong> document@(allDocs.Count == 1 ? "" : "s") in <span class="text-muted fw-semibold">@categoryName</span>
+    </p>
 
-@if (Model == null || !Model.Any())
+    <button type="button" id="resetFiltersBtn" class="btn-reset-filters">
+        Reset filters
+    </button>
+</div>
+
+@if (!allDocs.Any())
 {
     <div class="lib-empty">
         <div class="lib-empty-icon">📚</div>
@@ -176,19 +194,25 @@
 else
 {
     <div class="doc-grid" id="docGrid">
-        @foreach (var lesson in Model)
+        @foreach (var lesson in allDocs)
         {
-            var (bg, fg, icon) = FormatStyle(lesson.LessonType ?? "");
-
             var displayTitle = !string.IsNullOrWhiteSpace(lesson.Title)
                 ? lesson.Title
                 : (lesson.Type ?? "Untitled");
 
             var genLabel = FormatGenLabel(lesson.Generation);
+            var shortGen = ShortGenBadge(lesson.Generation);
+            var (accent, gradStart, gradEnd) = CoverPalette(lesson.Type);
+
+            var coverText = !string.IsNullOrWhiteSpace(lesson.SubjectName)
+                ? lesson.SubjectName
+                : (lesson.Type ?? "Doc");
 
             var addedLabel = lesson.CreatedAt.HasValue
                 ? lesson.CreatedAt.Value.ToString("yyyy-MM-dd")
                 : "-";
+
+            var createdTicks = lesson.CreatedAt?.Ticks ?? 0;
 
             var cardImages = lesson.LessonType == "Image"
                 ? GetCurrentImages(lesson)
@@ -197,47 +221,85 @@ else
             <div class="doc-card"
                  data-generation="@(string.IsNullOrWhiteSpace(lesson.Generation) ? "All Generations" : lesson.Generation)"
                  data-type="@lesson.Type"
+                 data-title="@displayTitle.ToLowerInvariant()"
+                 data-created="@createdTicks"
                  data-search="@($"{displayTitle} {lesson.SubjectName} {lesson.Author} {lesson.Type} {genLabel}".ToLowerInvariant())">
 
-                <div class="doc-card-top">
-                    <div class="doc-badges-row">
-                        <div class="doc-icon" style="background:@bg;color:@fg;">@icon</div>
-                        @if (!string.IsNullOrWhiteSpace(lesson.Type))
-                        {
-                            <span class="doc-type-pill">@lesson.Type</span>
-                        }
-                        <span class="doc-gen-pill">@genLabel</span>
+                <div class="doc-card-body-row">
+                    <div class="doc-mini-cover"
+                         style="background: linear-gradient(135deg, @gradStart, @gradEnd);">
+                        <div class="doc-mini-bar" style="background:@accent;"></div>
+                        <div class="doc-mini-subject">@coverText</div>
+                        <div class="doc-mini-bottom">
+                            @if (lesson.LessonType == "PDF")
+                            {
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="@accent">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2 5 5h-5V4zM8.5 14.5h1.2c.9 0 1.5.5 1.5 1.3s-.6 1.3-1.5 1.3H9.3v1.1H8.5v-3.7zm.8.7v1.2h.4c.4 0 .7-.2.7-.6s-.3-.6-.7-.6h-.4zm2.6-.7h1.1c1.1 0 1.8.7 1.8 1.8s-.7 1.9-1.8 1.9h-1.1v-3.7zm.8.7v2.3h.3c.6 0 1-.4 1-1.2 0-.7-.4-1.1-1-1.1h-.3zm2.7-.7h2.1v.7h-1.3v.8h1.1v.7h-1.1v1.5h-.8v-3.7z" />
+                                </svg>
+                            }
+                            else if (lesson.LessonType == "Image")
+                            {
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="@accent" stroke-width="2.2">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
+                                </svg>
+                            }
+                            else
+                            {
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="@accent" stroke-width="2.2">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
+                                </svg>
+                            }
+                            <span class="doc-mini-gen">@shortGen</span>
+                        </div>
                     </div>
 
-                    <div class="doc-quick-actions">
-                        <button type="button" class="doc-icon-btn" title="Edit"
-                                data-bs-toggle="modal" data-bs-target="#editLessonModal-@lesson.Id">
-                            ✏️
-                        </button>
+                    <div class="doc-main-col">
+                        <div class="doc-meta-top">
+                            <div class="doc-badges-row">
+                                @if (!string.IsNullOrWhiteSpace(lesson.Type))
+                                {
+                                    <span class="doc-type-pill">@lesson.Type</span>
+                                }
+                                <span class="doc-gen-pill">@genLabel</span>
+                            </div>
 
-                        <form asp-action="DeleteLesson"
-                              asp-route-subjectId="@subjectId"
-                              asp-route-lessonId="@lesson.Id"
-                              method="post"
-                              onsubmit="return confirm('Delete this document?');"
-                              style="display:inline">
-                            @Html.AntiForgeryToken()
-                            <button type="submit" class="doc-icon-btn" title="Delete">🗑️</button>
-                        </form>
+                            <div class="doc-quick-actions">
+                                <button type="button" class="doc-icon-btn edit-btn" title="Edit"
+                                        data-bs-toggle="modal" data-bs-target="#editLessonModal-@lesson.Id">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                        <path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                                    </svg>
+                                </button>
+
+                                <form asp-action="DeleteLesson"
+                                      asp-route-subjectId="@subjectId"
+                                      asp-route-lessonId="@lesson.Id"
+                                      method="post"
+                                      onsubmit="return confirm('Delete this document?');"
+                                      style="display:inline">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="doc-icon-btn del-btn" title="Delete">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                        </svg>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div class="doc-title">@displayTitle</div>
+
+                        @if (!string.IsNullOrWhiteSpace(lesson.SubjectName))
+{
+    <div class="doc-subject-line"><strong>Subject:</strong> @lesson.SubjectName</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(lesson.Author))
+{
+    <div class="doc-author-line"><strong>Author:</strong> @lesson.Author</div>
+}
                     </div>
                 </div>
-
-                <div class="doc-title">@displayTitle</div>
-
-                @if (!string.IsNullOrWhiteSpace(lesson.SubjectName))
-                {
-                    <div class="doc-subject-line">Subject: <strong>@lesson.SubjectName</strong></div>
-                }
-
-                @if (!string.IsNullOrWhiteSpace(lesson.Author))
-                {
-                    <div class="doc-author-line">Author / Group: <strong>@lesson.Author</strong></div>
-                }
 
                 <div class="doc-footer">
                     <span class="doc-added">Added: @addedLabel</span>
@@ -245,6 +307,9 @@ else
                     @if (lesson.LessonType == "PDF" && !string.IsNullOrWhiteSpace(lesson.ExistingDetailUrl))
                     {
                         <a href="@lesson.ExistingDetailUrl" target="_blank" rel="noopener" class="doc-read-btn">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" />
+                            </svg>
                             Read PDF
                         </a>
                     }
@@ -266,7 +331,7 @@ else
 }
 
 <!-- =========================================================
-     MANAGE CATEGORIES MODAL (Add / Edit / Delete dynamically)
+     MANAGE CATEGORIES MODAL
 ========================================================== -->
 <div class="modal fade" id="manageCategoriesModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -279,7 +344,6 @@ else
 
             <div class="modal-body pt-3">
 
-                <!-- GENERATIONS -->
                 <div class="mb-4">
                     <div class="upload-label mb-2">Generation Batches</div>
 
@@ -322,7 +386,6 @@ else
 
                 <hr />
 
-                <!-- DOCUMENT TYPES -->
                 <div>
                     <div class="upload-label mb-2">Document Types</div>
 
@@ -918,47 +981,88 @@ else
             initLessonForm(modalEl.id.replace("editLessonModal", ""));
         });
 
+        // ============================================================
+        // Filtering + Grid/List + Sort + All Types (NO RIGHT BAR)
+        // ============================================================
         (function () {
             const genTabs = document.querySelectorAll('#genTabs .gen-tab');
             const searchBox = document.getElementById('searchBox');
+            const sortSelect = document.getElementById('docSortSelect');
             const typeFilter = document.getElementById('typeFilter');
-            const cards = document.querySelectorAll('#docGrid .doc-card');
+            const resetBtn = document.getElementById('resetFiltersBtn');
+            const gridBtn = document.getElementById('docGridViewBtn');
+            const listBtn = document.getElementById('docListViewBtn');
+            const grid = document.getElementById('docGrid');
+            const cards = Array.from(document.querySelectorAll('#docGrid .doc-card'));
             const showingText = document.getElementById('showingText');
             const categoryName = showingText?.dataset.category || '';
 
             let activeGen = '';
 
-            function applyFilters() {
+            function applyFiltersAndSort() {
                 const term = (searchBox?.value || '').toLowerCase().trim();
-                const type = typeFilter?.value || '';
+                const selectedType = typeFilter?.value || '';
+                const sortBy = sortSelect?.value || 'recent';
                 let visibleCount = 0;
 
-                cards.forEach(card => {
+                const sorted = [...cards].sort((a, b) => {
+                    if (sortBy === 'az') {
+                        return (a.dataset.title || '').localeCompare(b.dataset.title || '');
+                    }
+                    if (sortBy === 'za') {
+                        return (b.dataset.title || '').localeCompare(a.dataset.title || '');
+                    }
+                    return Number(b.dataset.created || 0) - Number(a.dataset.created || 0);
+                });
+
+                sorted.forEach(card => {
                     const matchesGen = !activeGen || card.dataset.generation === activeGen;
-                    const matchesType = !type || card.dataset.type === type;
+                    const matchesType = !selectedType || card.dataset.type === selectedType;
                     const matchesSearch = !term || card.dataset.search.includes(term);
 
                     const show = matchesGen && matchesType && matchesSearch;
                     card.style.display = show ? '' : 'none';
                     if (show) visibleCount++;
+                    grid?.appendChild(card);
                 });
 
                 if (showingText) {
-                    showingText.innerHTML = `Showing <strong class="text-dark">${visibleCount}</strong> document${visibleCount === 1 ? '' : 's'} in <strong class="text-dark">${categoryName}</strong>`;
+                    showingText.innerHTML = `Showing <strong class="text-dark">${visibleCount}</strong> document${visibleCount === 1 ? '' : 's'} in <span class="text-muted fw-semibold">${categoryName}</span>`;
                 }
             }
 
             genTabs.forEach(tab => {
                 tab.addEventListener('click', () => {
-                    genTabs.forEach(t => t.classList.remove('active'));
-                    tab.classList.add('active');
                     activeGen = tab.dataset.gen || '';
-                    applyFilters();
+                    genTabs.forEach(t => t.classList.toggle('active', (t.dataset.gen || '') === activeGen));
+                    applyFiltersAndSort();
                 });
             });
 
-            searchBox?.addEventListener('input', applyFilters);
-            typeFilter?.addEventListener('change', applyFilters);
+            gridBtn?.addEventListener('click', () => {
+                grid?.classList.remove('is-list');
+                gridBtn.classList.add('active');
+                listBtn?.classList.remove('active');
+            });
+
+            listBtn?.addEventListener('click', () => {
+                grid?.classList.add('is-list');
+                listBtn.classList.add('active');
+                gridBtn?.classList.remove('active');
+            });
+
+            resetBtn?.addEventListener('click', () => {
+                activeGen = '';
+                genTabs.forEach(t => t.classList.toggle('active', (t.dataset.gen || '') === ''));
+                if (searchBox) searchBox.value = '';
+                if (typeFilter) typeFilter.value = '';
+                if (sortSelect) sortSelect.value = 'recent';
+                applyFiltersAndSort();
+            });
+
+            searchBox?.addEventListener('input', applyFiltersAndSort);
+            typeFilter?.addEventListener('change', applyFiltersAndSort);
+            sortSelect?.addEventListener('change', applyFiltersAndSort);
         })();
     </script>
 }

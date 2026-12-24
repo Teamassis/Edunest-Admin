@@ -23,8 +23,6 @@ namespace EduNestAdmin.Models
         public string Title { get; set; } = string.Empty;
         public string Text { get; set; } = string.Empty;
         public List<string> ImageUrls { get; set; } = new();
-        public string ParentPostText { get; set; } = string.Empty;
-        public string ParentPostImageUrl { get; set; } = string.Empty;
         public DateTime? ContentCreatedAt { get; set; }
     }
 
@@ -50,7 +48,6 @@ namespace EduNestAdmin.Models
         public string CaseKey { get; set; } = string.Empty;
         public string TargetId { get; set; } = string.Empty;
         public string TargetType { get; set; } = string.Empty;
-        public string? ParentPostId { get; set; }
         public string PrimaryReportId { get; set; } = string.Empty;
         public string CaseStatus { get; set; } = ModerationConstants.StatusPending;
         public string PrimaryReason { get; set; } = string.Empty;
@@ -73,7 +70,6 @@ namespace EduNestAdmin.Models
         public string ReportId { get; set; } = string.Empty;
         public string TargetType { get; set; } = string.Empty;
         public string TargetId { get; set; } = string.Empty;
-        public string? ParentPostId { get; set; }
         public string ReporterId { get; set; } = string.Empty;
         public string Reason { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
@@ -89,7 +85,6 @@ namespace EduNestAdmin.Models
         public string AccountStatus { get; set; } = ModerationConstants.AccountActive;
         public int TotalReportsInYear { get; set; }
         public int PostReportsCount { get; set; }
-        public int CommentReportsCount { get; set; }
         public int AccountReportsCount { get; set; }
         public DateTime? LastReportedAt { get; set; }
         public DateTime? CycleStartedAt { get; set; }
