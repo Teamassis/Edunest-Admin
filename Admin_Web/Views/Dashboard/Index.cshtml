@@ -3,7 +3,7 @@
 @{
     ViewData["Title"] = "Dashboard Overview";
     var localSync = Model.LastSyncUtc.ToLocalTime();
-    var chatJson = JsonSerializer.Serialize(Model.ChatWeeklySeries);
+    var chatChartsJson = JsonSerializer.Serialize(Model.ChatCharts);
 }
 
 <style>
@@ -11,7 +11,7 @@
         background: #f5f6fb;
         padding: 4px 2px 24px;
         color: #111827;
-        font-family: 'Inter', 'Noto Sans Khmer', system-ui, -apple-system, sans-serif;
+        font-family: 'Inter', system-ui, -apple-system, sans-serif;
     }
 
     /* Top Header */
@@ -227,6 +227,7 @@
     .exec-icon-box--rose { background: #fff1f2; color: #e11d48; }
     .exec-icon-box--slate { background: #f1f5f9; color: #334155; }
     .exec-icon-box--indigo { background: #eef2ff; color: #4f46e5; }
+    .exec-icon-box--purple { background: #f3e8ff; color: #7c3aed; }
 
     .exec-panel-title {
         font-size: 0.98rem;
@@ -250,12 +251,13 @@
         background: #f8fafc;
         color: #475569;
         white-space: nowrap;
+        text-decoration: none;
     }
 
-    .exec-badge--indigo {
-        background: #eef2ff;
-        border-color: #c7d2fe;
-        color: #4f46e5;
+    .exec-badge--purple {
+        background: #f3e8ff;
+        border-color: #ddd6fe;
+        color: #6d28d9;
     }
 
     /* Chips */
@@ -331,10 +333,10 @@
         color: #64748b;
     }
 
-    /* Chat Management */
+    /* Chat Management (Matching Chat/Index.cshtml Style) */
     .exec-chat-stats {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 10px;
         margin-bottom: 14px;
     }
@@ -342,12 +344,12 @@
     .exec-chat-box {
         border: 1px solid #e6e8f0;
         border-radius: 12px;
-        padding: 10px 14px;
+        padding: 10px 12px;
         background: #fcfcfd;
     }
 
     .exec-chat-box-label {
-        font-size: 0.67rem;
+        font-size: 0.66rem;
         font-weight: 700;
         color: #64748b;
         text-transform: uppercase;
@@ -366,146 +368,64 @@
         margin-top: 2px;
     }
 
-    .exec-chart-wrap {
+    .exec-chat-chart-card {
         border: 1px solid #edf0f7;
         border-radius: 14px;
-        padding: 12px 14px 10px;
+        padding: 14px;
         background: #ffffff;
     }
 
-    .exec-chart-legend {
+    .exec-chat-controls {
         display: flex;
         align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
         gap: 10px;
-        flex-wrap: wrap;
-        margin-bottom: 10px;
-        font-size: 0.73rem;
-        color: #475569;
+        margin-bottom: 12px;
     }
 
-    .exec-legend-items {
-        display: flex;
-        align-items: center;
-        gap: 14px;
+    .exec-seg {
+        display: inline-flex;
+        background: #f4f5f8;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        padding: 3px;
+        gap: 2px;
     }
 
-    .exec-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        display: inline-block;
-        margin-right: 5px;
-    }
-
-    .exec-chart-canvas {
-        position: relative;
-        height: 145px;
-        padding-left: 28px;
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 8px;
-        border-bottom: 1px solid #e2e8f0;
-    }
-
-    .exec-y-axis {
-        position: absolute;
-        left: 0;
-        top: 0;
-        bottom: 0;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        font-size: 0.68rem;
-        color: #94a3b8;
-        padding-bottom: 4px;
-    }
-
-    .exec-gridline {
-        position: absolute;
-        left: 28px;
-        right: 0;
-        border-top: 1px dashed #eef2f7;
-        pointer-events: none;
-    }
-
-    .exec-trend-svg {
-        position: absolute;
-        left: 28px;
-        right: 0;
-        top: 0;
-        bottom: 0;
-        width: calc(100% - 28px);
-        height: 100%;
-        pointer-events: none;
-    }
-
-    .exec-day-col {
-        flex: 1;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-end;
-        align-items: center;
-        cursor: pointer;
-        position: relative;
-        z-index: 2;
-        padding-bottom: 2px;
-    }
-
-    .exec-day-bars {
-        display: flex;
-        align-items: flex-end;
-        gap: 4px;
-        height: 118px;
-    }
-
-    .exec-bar {
-        width: 14px;
-        border-radius: 4px 4px 0 0;
-        transition: height 0.25s ease, opacity 0.15s ease;
-    }
-
-    .exec-bar--private { background: #6366f1; }
-    .exec-bar--group { background: #0ea5e9; }
-
-    .exec-day-labels {
-        display: flex;
-        justify-content: space-between;
-        padding-left: 28px;
-        margin-top: 6px;
-    }
-
-    .exec-day-btn {
-        flex: 1;
-        text-align: center;
-        font-size: 0.72rem;
-        color: #64748b;
-        background: none;
+    .exec-seg button {
         border: none;
+        background: transparent;
+        color: #64748b;
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 7px;
         cursor: pointer;
-        padding: 2px 0;
-        font-weight: 500;
+        transition: all 0.15s ease;
     }
 
-    .exec-day-btn.is-active {
-        color: #0f172a;
-        font-weight: 700;
+    .exec-seg button.active {
+        background: #ffffff;
+        color: #6d28d9;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
     }
 
-    .exec-chart-foot {
-        margin-top: 10px;
-        background: #f8fafc;
-        border-radius: 8px;
-        padding: 7px 12px;
+    .exec-chart-canvas-wrap {
+        position: relative;
+        height: 220px;
+        width: 100%;
+    }
+
+    .exec-chart-footer {
         display: flex;
-        justify-content: space-between;
         align-items: center;
-        font-size: 0.73rem;
-        color: #475569;
+        justify-content: space-between;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 8px;
+        margin-top: 8px;
+        font-size: 0.74rem;
+        color: #64748b;
     }
 
     /* Right Column: Library Insights */
@@ -584,7 +504,6 @@
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
-        margin-bottom: 12px;
     }
 
     .exec-todo-box {
@@ -616,28 +535,6 @@
         font-weight: 500;
     }
 
-    .exec-mini-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.71rem;
-    }
-
-    .exec-mini-table th {
-        text-align: left;
-        font-size: 0.64rem;
-        font-weight: 700;
-        color: #64748b;
-        padding: 6px 4px;
-        border-bottom: 1px solid #e2e8f0;
-        text-transform: uppercase;
-    }
-
-    .exec-mini-table td {
-        padding: 6px 4px;
-        border-bottom: 1px solid #f1f5f9;
-        color: #334155;
-    }
-
     .exec-panel-link {
         text-decoration: none;
         color: inherit;
@@ -653,7 +550,7 @@
     @@media (max-width: 768px) {
         .exec-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .exec-two-col { grid-template-columns: 1fr; }
-        .exec-chat-stats { grid-template-columns: 1fr; }
+        .exec-chat-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .exec-search-box { width: 100%; min-width: 0; }
     }
 </style>
@@ -666,7 +563,7 @@
             <div class="exec-title-row">
                 <h1 class="exec-title">Dashboard Overview</h1>
                 <span class="exec-pill">View-Only Mode</span>
-                <span class="exec-pill exec-pill--brand">ថ្នាក់គ្រប់គ្រង • BBU Core</span>
+                <span class="exec-pill exec-pill--brand">Admin Management • BBU Core</span>
             </div>
             <p class="exec-subtitle">
                 Last sync: @localSync.ToString("MMM dd, yyyy, HH:mm") • Executive read-only monitoring snapshot
@@ -684,13 +581,13 @@
 
     <!-- ============ 6 STAT CARDS ============ -->
     <section class="exec-kpi-grid">
-        <div class="exec-kpi-card" data-search="active users សកម្ម">
+        <div class="exec-kpi-card" data-search="active users">
             <div class="exec-kpi-head">
                 <span class="exec-kpi-label">Active Users</span>
                 <span class="exec-kpi-icon">👥</span>
             </div>
             <div class="exec-kpi-value">@Model.ActiveUsers / @Model.TotalUsers</div>
-            <div class="exec-kpi-foot exec-kpi-foot--green">↗ +@Model.ActiveUsersGrowthPercent% this month • សកម្មច្រើនគ្រាល</div>
+            <div class="exec-kpi-foot exec-kpi-foot--green">↗ +@Model.ActiveUsersGrowthPercent% this month</div>
         </div>
 
         <div class="exec-kpi-card" data-search="library files pdf faculties">
@@ -753,7 +650,7 @@
                             <span class="exec-icon-box exec-icon-box--rose">⚑</span>
                             <div>
                                 <h2 class="exec-panel-title">Report from User</h2>
-                                <p class="exec-panel-sub">របាយការណ៍ពីអ្នកប្រើប្រាស់ • Moderation Summary (Read-Only)</p>
+                                <p class="exec-panel-sub">Moderation Summary (Read-Only)</p>
                             </div>
                         </div>
                         <span class="exec-badge">Threshold: @Model.ReportThreshold</span>
@@ -802,7 +699,7 @@
                             <span class="exec-icon-box exec-icon-box--slate">🎫</span>
                             <div>
                                 <h2 class="exec-panel-title">User Support</h2>
-                                <p class="exec-panel-sub">បណ្តាញជំនួយ • Ticket Snapshot</p>
+                                <p class="exec-panel-sub">Ticket Snapshot</p>
                             </div>
                         </div>
                     </div>
@@ -837,74 +734,69 @@
                 </div>
             </div>
 
-            <!-- Chat Management -->
-            <div class="exec-panel" data-search="chat management private group messages mon tue wed thu fri sat sun">
+            <!-- Chat Management (Real Data + Chart.js Purple Style from Chat View) -->
+            <div class="exec-panel" data-search="chat management private group rooms messages active users">
                 <div class="exec-panel-head">
                     <div class="exec-panel-title-wrap">
-                        <span class="exec-icon-box exec-icon-box--slate">💬</span>
+                        <span class="exec-icon-box exec-icon-box--purple">💬</span>
                         <div>
                             <h2 class="exec-panel-title">Chat Management</h2>
-                            <p class="exec-panel-sub">ការគ្រប់គ្រងសារ • Private vs Group Insights (Mon–Sun)</p>
+                            <p class="exec-panel-sub">Usage statistics only. Message content is never shown. (Last 30 Days)</p>
                         </div>
                     </div>
-                    <div style="display:flex; gap:6px;">
+                    <div style="display:flex; gap:6px; align-items:center;">
                         <span class="exec-badge">@Model.ChatActiveRooms Active Rooms</span>
-                        <span class="exec-badge exec-badge--indigo">Read-Only</span>
+                        <a asp-controller="Chat" asp-action="Index" class="exec-badge exec-badge--purple">Full Analytics →</a>
                     </div>
                 </div>
 
                 <div class="exec-chat-stats">
                     <div class="exec-chat-box">
-                        <div class="exec-chat-box-label">Private Chat</div>
-                        <div class="exec-chat-box-val">@Model.ChatPrivateUsers users</div>
-                        <div class="exec-chat-box-sub">@Model.ChatPrivateMessages7d msgs (7d) • 1:1 DM</div>
+                        <div class="exec-chat-box-label">Private Chat Rooms</div>
+                        <div class="exec-chat-box-val">@Model.ChatPrivateRooms</div>
+                        <div class="exec-chat-box-sub">of @Model.ChatTotalRooms total rooms</div>
                     </div>
 
                     <div class="exec-chat-box">
-                        <div class="exec-chat-box-label">Group Chat</div>
-                        <div class="exec-chat-box-val">@Model.ChatGroupUsers users</div>
-                        <div class="exec-chat-box-sub">@Model.ChatGroupMessages7d msgs (7d) • @Model.ChatActiveRooms rooms</div>
+                        <div class="exec-chat-box-label">Group Chat Rooms</div>
+                        <div class="exec-chat-box-val">@Model.ChatGroupRooms</div>
+                        <div class="exec-chat-box-sub">@Model.ChatActiveRooms active rooms</div>
                     </div>
 
                     <div class="exec-chat-box">
-                        <div class="exec-chat-box-label">Weekly Total</div>
-                        <div class="exec-chat-box-val">@Model.ChatWeeklyTotalMessages msgs</div>
+                        <div class="exec-chat-box-label">Messages • Last 30 Days</div>
+                        <div class="exec-chat-box-val">@Model.ChatTotalMessages.ToString("N0")</div>
                         <div class="exec-chat-box-sub">Peak: @Model.ChatPeakDayLabel (@Model.ChatPeakDayMessages msgs)</div>
+                    </div>
+
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Total Chat Users</div>
+                        <div class="exec-chat-box-val">@Model.ChatTotalUsers</div>
+                        <div class="exec-chat-box-sub">Distinct participants</div>
                     </div>
                 </div>
 
-                <div class="exec-chart-wrap">
-                    <div class="exec-chart-legend">
-                        <div class="exec-legend-items">
-                            <span><i class="exec-dot" style="background:#6366f1;"></i>Private (msgs)</span>
-                            <span><i class="exec-dot" style="background:#0ea5e9;"></i>Group (msgs)</span>
+                <div class="exec-chat-chart-card">
+                    <div class="exec-chat-controls">
+                        <div class="exec-seg" id="dash-chart-kind">
+                            <button type="button" class="active" data-kind="messages">Messages</button>
+                            <button type="button" data-kind="created">Rooms created</button>
+                            <button type="button" data-kind="active">Active rooms</button>
                         </div>
-                        <span class="exec-chip exec-chip--amber">Peak: Wed/Thu • ថ្ងៃពុធ-ព្រហស្បតិ៍</span>
+                        <div class="exec-seg" id="dash-chart-gran">
+                            <button type="button" class="active" data-gran="day">Daily</button>
+                            <button type="button" data-gran="week">Weekly</button>
+                            <button type="button" data-gran="month">Monthly</button>
+                        </div>
                     </div>
 
-                    <div class="exec-chart-canvas" id="chatBarChart">
-                        <div class="exec-y-axis">
-                            <span id="yMaxLabel">30</span>
-                            <span id="yMidLabel">15</span>
-                            <span>0</span>
-                        </div>
-                        <div class="exec-gridline" style="top: 10px;"></div>
-                        <div class="exec-gridline" style="top: 55%;"></div>
-                        <svg class="exec-trend-svg" id="chatTrendSvg" viewBox="0 0 700 145" preserveAspectRatio="none">
-                            <polyline id="chatTrendLine"
-                                      fill="none"
-                                      stroke="#334155"
-                                      stroke-width="2"
-                                      stroke-dasharray="5,5"
-                                      points="" />
-                        </svg>
+                    <div class="exec-chart-canvas-wrap">
+                        <canvas id="dash-chat-chart"></canvas>
                     </div>
 
-                    <div class="exec-day-labels" id="chatDayLabels"></div>
-
-                    <div class="exec-chart-foot">
-                        <strong id="selectedDayTitle">Tue (អង្គារ) • Read-Only</strong>
-                        <span id="selectedDayStats">Private: 12 msgs • Group: 6 msgs (18 total)</span>
+                    <div class="exec-chart-footer">
+                        <span>Peak day: <strong>@Model.ChatPeakDayLabel</strong> (@Model.ChatPeakDayMessages messages)</span>
+                        <span id="dash-chart-total">Total in chart: @Model.ChatTotalMessages messages</span>
                     </div>
                 </div>
             </div>
@@ -966,7 +858,7 @@
                 <div class="exec-panel-head" style="margin-bottom:8px;">
                     <div>
                         <h2 class="exec-panel-title">To-Do Usage &amp; Compliance</h2>
-                        <p class="exec-panel-sub">ការអនុវត្តការងារ/ទម្លាប់ • Schedule Adherence</p>
+                        <p class="exec-panel-sub">Schedule Adherence</p>
                     </div>
                 </div>
 
@@ -1011,43 +903,16 @@
                         </div>
                     </div>
                 </div>
-
-                <table class="exec-mini-table">
-                    <thead>
-                        <tr>
-                            <th>Account</th>
-                            <th>Streak</th>
-                            <th>Respect</th>
-                            <th>@Model.CompletedTodoTasksCount done</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var u in Model.TodoUserRows)
-                        {
-                            <tr>
-                                <td>@u.MaskedName</td>
-                                <td>@u.StreakDays d</td>
-                                <td>@(u.RespectPercent.HasValue ? $"{u.RespectPercent}%" : "—")</td>
-                                <td>@u.DoneCount done</td>
-                            </tr>
-                        }
-                        @if (!Model.TodoUserRows.Any())
-                        {
-                            <tr>
-                                <td colspan="4" style="color:#94a3b8;">No To-Do telemetry records yet.</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
             </div>
 
         </div>
     </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
     (function () {
-        // ១. មុខងារស្វែងរក/Highlight Sections ខាងលើ
+        // 1. Highlight sections filter
         const searchInput = document.getElementById('dashboardHighlightInput');
         const panels = document.querySelectorAll('.exec-panel');
 
@@ -1068,71 +933,114 @@
             });
         }
 
-        // ២. ក្រាហ្វិក Chat Management (Mon-Sun) + Dashed Trendline
-        const series = @Html.Raw(chatJson);
-        const chartEl = document.getElementById('chatBarChart');
-        const labelsEl = document.getElementById('chatDayLabels');
-        const trendLine = document.getElementById('chatTrendLine');
-        const selectedTitle = document.getElementById('selectedDayTitle');
-        const selectedStats = document.getElementById('selectedDayStats');
-        const yMaxLabel = document.getElementById('yMaxLabel');
-        const yMidLabel = document.getElementById('yMidLabel');
+        // 2. Chat Management Bar Chart (Chart.js Purple Bar Style from Chat View)
+        const charts = @Html.Raw(chatChartsJson);
+        const canvas = document.getElementById('dash-chat-chart');
+        const totalEl = document.getElementById('dash-chart-total');
+        const kindWrap = document.getElementById('dash-chart-kind');
+        const granWrap = document.getElementById('dash-chart-gran');
 
-        if (!series || !series.length || !chartEl) return;
+        if (!canvas || !charts || typeof Chart === 'undefined') return;
 
-        const maxVal = Math.max(
-            30,
-            ...series.map(d => Math.max(d.PrivateMsgs, d.GroupMsgs, d.PrivateMsgs + d.GroupMsgs))
-        );
-        const roundedMax = Math.ceil(maxVal / 10) * 10;
-        yMaxLabel.textContent = roundedMax;
-        yMidLabel.textContent = Math.round(roundedMax / 2);
+        let currentKind = 'messages';
+        let currentGran = 'day';
+        let chartInstance = null;
 
-        const barAreaHeight = 118;
-        const points = [];
-        let activeIdx = series.length > 1 ? 1 : 0; // Default: Tue (អង្គារ)
+        function getSeries() {
+            if (currentKind === 'created') return charts.RoomsCreated || { Labels: [], Values: [] };
+            if (currentKind === 'active') return charts.ActiveRooms || { Labels: [], Values: [] };
+            if (currentGran === 'week') return charts.MessagesWeek || { Labels: [], Values: [] };
+            if (currentGran === 'month') return charts.MessagesMonth || { Labels: [], Values: [] };
+            return charts.MessagesDay || { Labels: [], Values: [] };
+        }
 
-        function selectDay(idx) {
-            activeIdx = idx;
-            const d = series[idx];
-            const total = d.PrivateMsgs + d.GroupMsgs;
-            selectedTitle.textContent = `${d.DayShort} (${d.DayKhmer}) • Read-Only`;
-            selectedStats.textContent = `Private: ${d.PrivateMsgs} msgs • Group: ${d.GroupMsgs} msgs (${total} total)`;
+        function renderChart() {
+            const series = getSeries();
+            const labels = series.Labels || [];
+            const values = series.Values || [];
+            const sum = values.reduce((a, b) => a + b, 0);
 
-            document.querySelectorAll('.exec-day-btn').forEach((btn, i) => {
-                btn.classList.toggle('is-active', i === idx);
+            granWrap.style.display = currentKind === 'messages' ? 'inline-flex' : 'none';
+
+            const unit = currentKind === 'messages'
+                ? 'messages'
+                : currentKind === 'created'
+                    ? 'rooms created'
+                    : 'active room-buckets';
+            totalEl.textContent = `Total in chart: ${sum.toLocaleString()} ${unit}`;
+
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            chartInstance = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: currentKind === 'messages' ? 'Messages' : (currentKind === 'created' ? 'Rooms created' : 'Active rooms'),
+                        data: values,
+                        backgroundColor: '#7c3aed',
+                        hoverBackgroundColor: '#6d28d9',
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        borderSkipped: false,
+                        maxBarThickness: 28
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 10,
+                            cornerRadius: 8
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                color: '#64748b',
+                                font: { size: 11 },
+                                maxRotation: 0,
+                                autoSkip: true
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            border: { display: false },
+                            ticks: {
+                                precision: 0,
+                                color: '#64748b',
+                                font: { size: 11 }
+                            }
+                        }
+                    }
+                }
             });
         }
 
-        series.forEach((d, idx) => {
-            const pHeight = Math.max(4, Math.round((d.PrivateMsgs / roundedMax) * barAreaHeight));
-            const gHeight = Math.max(4, Math.round((d.GroupMsgs / roundedMax) * barAreaHeight));
-
-            const col = document.createElement('div');
-            col.className = 'exec-day-col';
-            col.innerHTML = `
-                <div class="exec-day-bars">
-                    <div class="exec-bar exec-bar--private" style="height:${pHeight}px" title="Private: ${d.PrivateMsgs}"></div>
-                    <div class="exec-bar exec-bar--group" style="height:${gHeight}px" title="Group: ${d.GroupMsgs}"></div>
-                </div>
-            `;
-            col.addEventListener('click', () => selectDay(idx));
-            chartEl.appendChild(col);
-
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'exec-day-btn';
-            btn.textContent = d.DayShort;
-            btn.addEventListener('click', () => selectDay(idx));
-            labelsEl.appendChild(btn);
-
-            const total = d.PrivateMsgs + d.GroupMsgs;
-            const x = ((idx + 0.5) / series.length) * 700;
-            const y = 140 - Math.round((total / roundedMax) * 125);
-            points.push(`${x.toFixed(1)},${Math.max(8, y)}`);
+        kindWrap.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                kindWrap.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentKind = btn.dataset.kind;
+                renderChart();
+            });
         });
 
-        trendLine.setAttribute('points', points.join(' '));
-        selectDay(activeIdx);
+        granWrap.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                granWrap.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentGran = btn.dataset.gran;
+                renderChart();
+            });
+        });
+
+        renderChart();
     })();
 </script>

@@ -18,77 +18,139 @@
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/Admin_Web.styles.css" asp-append-version="true" />
+    <style>
+        .sidebar-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 20px;
+            height: 20px;
+            flex-shrink: 0;
+        }
+    </style>
 </head>
 <body>
 
     <header class="sidebar">
 
-       <div class="sidebar-brand">
-    <img src="~/images/edunestlogo.png" alt="EduNest Logo" />
+        <div class="sidebar-brand">
+            <img src="~/images/edunestlogo.png" alt="EduNest Logo" />
 
-    <div>
-        <strong>EduNest</strong>
-        <small>Admin Dashboard</small>
-    </div>
-</div>
+            <div>
+                <strong>EduNest</strong>
+                <small>Admin Dashboard</small>
+            </div>
+        </div>
 
         <nav class="sidebar-nav">
 
             <a asp-controller="Dashboard"
                asp-action="Index"
                class="sidebar-link @Active("Dashboard")">
-                <span class="sidebar-icon">▦</span>
+                <span class="sidebar-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                        <rect x="13" y="3" width="8" height="5" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                        <rect x="13" y="10" width="8" height="11" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                        <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                    </svg>
+                </span>
                 <span>Dashboard</span>
             </a>
+
             @if (User.IsInRole("admin"))
             {
+                <a asp-controller="Users"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Users")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="9" cy="7" r="3.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M3 19.5c0-2.8 2.7-4.5 6-4.5s6 1.7 6 4.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <path d="M16.5 6.5a3 3 0 0 1 0 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <path d="M18 15.2c2 .5 3.5 1.8 3.5 4.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>Users</span>
+                </a>
 
-            <a asp-controller="Users"
-               asp-action="Index"
-               class="sidebar-link @Active("Users")">
-                <span class="sidebar-icon">⌂</span>
-                <span>Users</span>
-            </a>
+                <a asp-controller="Library"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Library")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v16H6.5a2.5 2.5 0 0 0-2.5 2.5Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M8 7h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>Library</span>
+                </a>
 
-            <a asp-controller="Library"
-               asp-action="Index"
-               class="sidebar-link @Active("Library")">
-                <span class="sidebar-icon">▤</span>
-                <span>Library</span>
-            </a>
-            <a asp-controller="Todo"
-               asp-action="Index"
-               class="sidebar-link @Active("Todo")">
-                <span class="sidebar-icon">☑</span>
-                <span>To Do List</span>
-            </a>
-            <a asp-controller="Chat"
-               asp-action="Index"
-               class="sidebar-link @Active("Chat")">
-                <span class="sidebar-icon">✉</span>
-                <span>Chat Management</span>
-            </a>
+                <a asp-controller="Todo"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Todo")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <rect x="4" y="4" width="16" height="17" rx="3" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M9 2.5h6a1 1 0 0 1 1 1V5H8V3.5a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" />
+                            <path d="m8.5 12.5 2.3 2.3 4.7-4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <span>To Do List</span>
+                </a>
 
-            <a asp-controller="Reports"
-               asp-action="Index"
-               class="sidebar-link @Active("Reports")">
-                <span class="sidebar-icon">✉</span>
-                <span>Report from user</span>
-            </a>
+                <a asp-controller="Chat"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Chat")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 6a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-5 4V6Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M9 18h7l4 3v-9a2 2 0 0 0-1-1.73" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <span>Chat Management</span>
+                </a>
 
-            <a asp-controller="Faq"
-               asp-action="Index"
-               class="sidebar-link @Active("Faq")">
-                <span class="sidebar-icon">⚙</span>
-                <span>FAQ &amp; Access Control</span>
-            </a>
+                <a asp-controller="Reports"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Reports")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M12 2.5 20 6v5.8c0 4.8-3.4 8.7-8 9.7-4.6-1-8-4.9-8-9.7V6l8-3.5Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M12 8.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                            <circle cx="12" cy="16" r="1" fill="currentColor" />
+                        </svg>
+                    </span>
+                    <span>Report from user</span>
+                </a>
 
-            <a asp-controller="Support"
-               asp-action="Index"
-               class="sidebar-link @Active("Support")">
-                <span class="sidebar-icon">💬</span>
-                <span>User Support</span>
-            </a>
+                <a asp-controller="Faq"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Faq")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2.2-2.5 3.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <circle cx="12" cy="17" r="1" fill="currentColor" />
+                        </svg>
+                    </span>
+                    <span>FAQ &amp; Access Control</span>
+                </a>
+
+                <a asp-controller="Support"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Support")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 13a8 8 0 0 1 16 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <rect x="3" y="13" width="4" height="6" rx="2" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" />
+                            <rect x="17" y="13" width="4" height="6" rx="2" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M19 19a3 3 0 0 1-3 3h-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>User Support</span>
+                </a>
             }
 
             @if (User.IsInRole("super_admin"))
@@ -96,26 +158,40 @@
                 <a asp-controller="Admins"
                    asp-action="Index"
                    class="sidebar-link @Active("Admins")">
-                    <span class="sidebar-icon">👥</span>
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="10" cy="7.5" r="3.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M3.5 20c0-3 2.9-4.8 6.5-4.8 1.5 0 2.9.3 4 .9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <path d="m17.5 13 3 1.3v2.4c0 2-1.3 3.6-3 4.3-1.7-.7-3-2.3-3-4.3v-2.4l3-1.3Z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                        </svg>
+                    </span>
                     <span>Admin Management</span>
                 </a>
-            
-            
+
                 <a asp-controller="SystemSettings"
                    asp-action="Index"
                    class="sidebar-link @Active("SystemSettings")">
-                    <span class="sidebar-icon">⚙</span>
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="3.2" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1Z" stroke="currentColor" stroke-width="1.7" />
+                        </svg>
+                    </span>
                     <span>System Settings</span>
                 </a>
-            
-            
+
                 <a asp-controller="Audit"
                    asp-action="Index"
-                   class="sidebar-link @Active("")">
-                    <span class="sidebar-icon">📝</span>
+                   class="sidebar-link @Active("Audit")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M14 3v5h5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M8 12h8M8 16h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
                     <span>Audit Logs</span>
                 </a>
-                
             }
 
         </nav>
@@ -124,22 +200,23 @@
             <a asp-controller="Account"
                asp-action="Logout"
                class="sidebar-link logout-link">
-                <span class="sidebar-icon">↪</span>
+                <span class="sidebar-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        <path d="M16 16l4-4-4-4M20 12H9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </span>
                 <span>Log out</span>
             </a>
         </div>
 
     </header>
 
-
     <div class="main-wrapper">
-
         <main role="main" class="main-content">
             @RenderBody()
         </main>
-
     </div>
-
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>

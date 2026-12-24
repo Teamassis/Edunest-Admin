@@ -13,20 +13,23 @@ namespace EduNestAdmin.Controllers
         private readonly FirebaseService _firebase;
         private readonly SupportService _support;
         private readonly ReportFlaggingService _reportFlagging;
+        private readonly ChatService _chat;
 
         public DashboardController(
             FirebaseService firebase,
             SupportService support,
-            ReportFlaggingService reportFlagging)
+            ReportFlaggingService reportFlagging,
+            ChatService chat)
         {
             _firebase = firebase;
             _support = support;
             _reportFlagging = reportFlagging;
+            _chat = chat;
         }
 
         public async Task<IActionResult> Index()
         {
-            // ១. ទិន្នន័យ Library Insights
+            // 1. Library Insights
             var libraries = await _firebase.GetLibraries();
             var departmentActivity = new List<DepartmentActivityItem>();
             var totalLibraryItems = 0;
@@ -59,7 +62,7 @@ namespace EduNestAdmin.Controllers
 
             var totalUsers = await _firebase.GetUserCount();
 
-            // ២. ទិន្នន័យ To-Do Usage & Compliance
+            // 2. To-Do Usage & Compliance
             TodoViewModel todoData;
             try
             {
@@ -70,7 +73,7 @@ namespace EduNestAdmin.Controllers
                 todoData = new TodoViewModel { TotalUsers = totalUsers };
             }
 
-            // ៣. ទិន្នន័យ User Support
+            // 3. User Support Snapshot
             SupportDashboardViewModel supportData;
             try
             {
@@ -99,7 +102,7 @@ namespace EduNestAdmin.Controllers
                         : Truncate(latestTicket.LastMessage, 48)
                 };
 
-            // ៤. ទិន្នន័យ Reports & Moderation
+            // 4. Reports & Moderation
             int threshold = ModerationConstants.DefaultReportThreshold;
             int activeReportsCount = 0;
             int openCasesCount = 0;
@@ -169,12 +172,36 @@ namespace EduNestAdmin.Controllers
             }
             catch
             {
-                // រក្សាទុកតម្លៃដើម 0 ប្រសិនបើមិនទាន់មាន Collection reports
+                // Keep 0 defaults
             }
 
-            // ៥. ទិន្នន័យ Chat Management (Mon–Sun)
-            var chatSeries = BuildFallbackChatSeries();
-            var peakDay = chatSeries.OrderByDescending(d => d.TotalMsgs).FirstOrDefault();
+            // 5. Real Chat Management Data from ChatService (Last 30 Days)
+            ChatViewModel chatStats;
+            try
+            {
+                chatStats = await _chat.GetStatsAsync("30d", null, null, null, null, 1, false);
+            }
+            catch
+            {
+                chatStats = new ChatViewModel();
+            }
+
+            // Find the peak day from real MessagesDay series
+            string peakDayLabel = "—";
+            int peakDayMsgs = 0;
+            var daySeries = chatStats.Charts?.MessagesDay;
+            if (daySeries != null && daySeries.Values.Count > 0)
+            {
+                int maxIdx = 0;
+                for (int i = 1; i < daySeries.Values.Count; i++)
+                {
+                    if (daySeries.Values[i] > daySeries.Values[maxIdx])
+                        maxIdx = i;
+                }
+                peakDayMsgs = daySeries.Values[maxIdx];
+                if (maxIdx < daySeries.Labels.Count)
+                    peakDayLabel = daySeries.Labels[maxIdx];
+            }
 
             var effectiveTotalUsers = Math.Max(totalUsers, todoData.TotalUsers);
 
@@ -205,31 +232,22 @@ namespace EduNestAdmin.Controllers
                 OccasionalUsersCount = todoData.OccasionalUsersCount,
                 TotalTodoTasksCount = todoData.TotalTasksCount,
                 CompletedTodoTasksCount = todoData.CompletedTasksCount,
-                TodoUserRows = todoData.UserSummaries
-                    .OrderByDescending(u => u.TotalTasks)
-                    .Take(4)
-                    .Select(u => new DashboardTodoUserRow
-                    {
-                        MaskedName = string.IsNullOrWhiteSpace(u.Name) ? MaskUid(u.Uid) : u.Name,
-                        StreakDays = u.CurrentStreakDays,
-                        RespectPercent = u.ScheduleAdherencePercent,
-                        DoneCount = u.CompletedTasks
-                    })
-                    .ToList(),
 
                 SupportTotalTickets = supportData.TotalTickets,
                 SupportOpenTickets = supportData.OpenTickets + supportData.NewTickets + supportData.InProgressTickets,
                 SupportResolvedTickets = supportData.ResolvedTickets,
                 LatestSupportTicket = supportPreview,
 
-                ChatActiveRooms = 4,
-                ChatPrivateUsers = Math.Min(effectiveTotalUsers, 18),
-                ChatPrivateMessages7d = chatSeries.Sum(x => x.PrivateMsgs),
-                ChatGroupUsers = effectiveTotalUsers,
-                ChatGroupMessages7d = chatSeries.Sum(x => x.GroupMsgs),
-                ChatPeakDayLabel = peakDay?.DayShort ?? "Thu",
-                ChatPeakDayMessages = peakDay?.TotalMsgs ?? 0,
-                ChatWeeklySeries = chatSeries,
+                // Real Chat Stats
+                ChatTotalRooms = chatStats.TotalRooms,
+                ChatPrivateRooms = chatStats.PrivateRooms,
+                ChatGroupRooms = chatStats.GroupRooms,
+                ChatActiveRooms = chatStats.ActiveRooms,
+                ChatTotalMessages = chatStats.TotalMessages,
+                ChatTotalUsers = chatStats.TotalUsers,
+                ChatPeakDayLabel = peakDayLabel,
+                ChatPeakDayMessages = peakDayMsgs,
+                ChatCharts = chatStats.Charts ?? new ChatCharts(),
 
                 SystemUptimePercent = 99.9,
                 LastSyncUtc = DateTime.UtcNow,
@@ -247,17 +265,6 @@ namespace EduNestAdmin.Controllers
 
             return View(model);
         }
-
-        private static List<ChatDayMetric> BuildFallbackChatSeries() => new()
-        {
-            new() { DayShort = "Mon", DayKhmer = "ច័ន្ទ", PrivateMsgs = 10, GroupMsgs = 5 },
-            new() { DayShort = "Tue", DayKhmer = "អង្គារ", PrivateMsgs = 12, GroupMsgs = 6 },
-            new() { DayShort = "Wed", DayKhmer = "ពុធ", PrivateMsgs = 19, GroupMsgs = 9 },
-            new() { DayShort = "Thu", DayKhmer = "ព្រហស្បតិ៍", PrivateMsgs = 22, GroupMsgs = 12 },
-            new() { DayShort = "Fri", DayKhmer = "សុក្រ", PrivateMsgs = 14, GroupMsgs = 5 },
-            new() { DayShort = "Sat", DayKhmer = "សៅរ៍", PrivateMsgs = 7, GroupMsgs = 3 },
-            new() { DayShort = "Sun", DayKhmer = "អាទិត្យ", PrivateMsgs = 5, GroupMsgs = 2 }
-        };
 
         private static string BuildCode(string? category)
         {
