@@ -5,11 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Admin_Web.Controllers
 {
-<<<<<<< HEAD
     // Chat usage statistics only. No message content is read or shown.
-=======
     [Authorize(Roles = "admin,super_admin")]
->>>>>>> 5718e9728ba137e6a5ce11a6fffeb9ac586518d0
     public class ChatController : Controller
     {
         private readonly ChatService _chat;
