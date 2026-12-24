@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,11 +24,17 @@ namespace EduNestAdmin.Services
         private const string HistorySubcollection = "history";
         private const int FirestoreBatchChunkSize = 450;
 
+        private static readonly TimeZoneInfo CambodiaTimeZone = ResolveCambodiaTimeZone();
+
         private readonly FirestoreDb _firestore;
         private readonly ILogger<ReportFlaggingService> _logger;
 
-        // Striped locks to prevent concurrent duplicate report submissions per target+reporter
-        private readonly SemaphoreSlim[] _submitLocks = Enumerable
+        private readonly SemaphoreSlim[] _targetLocks = Enumerable
+            .Range(0, 64)
+            .Select(_ => new SemaphoreSlim(1, 1))
+            .ToArray();
+
+        private readonly SemaphoreSlim[] _userHistoryLocks = Enumerable
             .Range(0, 64)
             .Select(_ => new SemaphoreSlim(1, 1))
             .ToArray();
@@ -37,17 +44,89 @@ namespace EduNestAdmin.Services
         private DateTime _thresholdCachedAtUtc = DateTime.MinValue;
         private static readonly TimeSpan ThresholdCacheDuration = TimeSpan.FromSeconds(15);
 
-        private readonly SemaphoreSlim _commentGroupLock = new(1, 1);
-        private Dictionary<string, DocumentSnapshot>? _commentGroupCache;
-        private DateTime _commentGroupCachedAtUtc = DateTime.MinValue;
-        private static readonly TimeSpan CommentGroupCacheDuration = TimeSpan.FromMinutes(2);
-
         public ReportFlaggingService(
             FirebaseService firebaseService,
             ILogger<ReportFlaggingService> logger)
         {
             _firestore = firebaseService.Firestore;
             _logger = logger;
+        }
+
+        // =========================================================
+        // TIMEZONE & CALENDAR YEAR HELPERS (1/1 - 31/12)
+        // =========================================================
+
+        public static TimeZoneInfo GetCambodiaTimeZone() => CambodiaTimeZone;
+
+        private static TimeZoneInfo ResolveCambodiaTimeZone()
+        {
+            foreach (string id in new[] { "Asia/Phnom_Penh", "SE Asia Standard Time" })
+            {
+                try
+                {
+                    return TimeZoneInfo.FindSystemTimeZoneById(id);
+                }
+                catch (TimeZoneNotFoundException) { }
+                catch (InvalidTimeZoneException) { }
+            }
+
+            return TimeZoneInfo.CreateCustomTimeZone(
+                "Cambodia",
+                TimeSpan.FromHours(7),
+                "Cambodia Standard Time",
+                "Cambodia Standard Time");
+        }
+
+        public static DateTime ToCambodiaTime(DateTime utcDateTime)
+        {
+            DateTime utc = utcDateTime.Kind == DateTimeKind.Utc
+                ? utcDateTime
+                : DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc);
+            return TimeZoneInfo.ConvertTimeFromUtc(utc, CambodiaTimeZone);
+        }
+
+        private static Timestamp GetYearStartTimestampUtc(int calendarYear)
+        {
+            DateTime localStart = new DateTime(calendarYear, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+            DateTime utcStart = TimeZoneInfo.ConvertTimeToUtc(localStart, CambodiaTimeZone);
+            return Timestamp.FromDateTime(utcStart);
+        }
+
+        private static Timestamp GetNextYearStartTimestampUtc(int calendarYear)
+        {
+            DateTime localNextStart = new DateTime(calendarYear + 1, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+            DateTime utcNextStart = TimeZoneInfo.ConvertTimeToUtc(localNextStart, CambodiaTimeZone);
+            return Timestamp.FromDateTime(utcNextStart);
+        }
+
+        private static bool IsSummaryExpiredForCalendarYear(DocumentSnapshot doc, int currentCambodiaYear, DateTime nowUtc)
+        {
+            if (doc.ContainsField("cycleYear"))
+            {
+                int storedYear = ReadInt(doc, "cycleYear", 0);
+                if (storedYear > 0 && storedYear < currentCambodiaYear)
+                    return true;
+            }
+
+            if (doc.TryGetValue("nextClearAt", out Timestamp clearTs) &&
+                clearTs.ToDateTime() <= nowUtc)
+            {
+                return true;
+            }
+
+            if (doc.TryGetValue("lastReportedAt", out Timestamp lastTs) &&
+                ToCambodiaTime(lastTs.ToDateTime()).Year < currentCambodiaYear)
+            {
+                return true;
+            }
+
+            if (doc.TryGetValue("cycleStartedAt", out Timestamp startTs) &&
+                ToCambodiaTime(startTs.ToDateTime()).Year < currentCambodiaYear)
+            {
+                return true;
+            }
+
+            return false;
         }
 
         // =========================================================
@@ -128,16 +207,205 @@ namespace EduNestAdmin.Services
             {
                 _thresholdLock.Release();
             }
+
+            await EvaluateAllActiveReportsAsync();
+        }
+
+        // =========================================================
+        // REAL-TIME FIRESTORE LISTENER FOR DIRECT FLUTTER REPORTS
+        // =========================================================
+
+        public async Task RunRealtimeReportListenerAsync(CancellationToken stoppingToken)
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                FirestoreChangeListener? listener = null;
+                try
+                {
+                    listener = _firestore.Collection(ReportsCollection).Listen(async (snapshot, ct) =>
+                    {
+                        try
+                        {
+                            var candidates = new List<ReportModel>();
+                            foreach (DocumentChange change in snapshot.Changes)
+                            {
+                                if (change.ChangeType == DocumentChange.Type.Removed)
+                                    continue;
+
+                                ReportModel? model = ExtractReportFromSnapshot(change.Document);
+                                if (model == null)
+                                    continue;
+
+                                bool needsSync = model.SyncedToHistory != true;
+                                bool isActive = ModerationConstants.ActiveReportStatuses.Contains(model.Status);
+
+                                if (needsSync || isActive)
+                                {
+                                    candidates.Add(model);
+                                }
+                            }
+
+                            if (candidates.Count > 0)
+                            {
+                                await ProcessReportsForHistoryAndAutoActionAsync(candidates);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "Error processing Firestore report snapshot change.");
+                        }
+                    }, stoppingToken);
+
+                    await listener.ListenerTask;
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Firestore reports listener disconnected. Reconnecting in 5 seconds...");
+                }
+                finally
+                {
+                    if (listener != null)
+                    {
+                        try
+                        {
+                            await listener.StopAsync(CancellationToken.None);
+                        }
+                        catch
+                        {
+                            // Ignore cleanup errors on already-faulted listener
+                        }
+                    }
+                }
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+
+        public async Task<bool> ProcessReportsForHistoryAndAutoActionAsync(IList<ReportModel> reports)
+        {
+            if (reports == null || reports.Count == 0)
+                return false;
+
+            await SyncReportsToHistoryAsync(reports);
+            return await EvaluateActiveReportsFromListAsync(reports);
+        }
+
+        public async Task<bool> EvaluateAllActiveReportsAsync()
+        {
+            QuerySnapshot snapshot = await _firestore.Collection(ReportsCollection).GetSnapshotAsync();
+            var activeReports = new List<ReportModel>();
+
+            foreach (DocumentSnapshot doc in snapshot.Documents)
+            {
+                ReportModel? model = ExtractReportFromSnapshot(doc);
+                if (model != null && ModerationConstants.ActiveReportStatuses.Contains(model.Status))
+                {
+                    activeReports.Add(model);
+                }
+            }
+
+            if (activeReports.Count == 0)
+                return false;
+
+            await SyncReportsToHistoryAsync(activeReports);
+            return await EvaluateActiveReportsFromListAsync(activeReports);
+        }
+
+        public async Task<bool> EvaluateActiveReportsFromListAsync(IEnumerable<ReportModel> reports)
+        {
+            var distinctTargets = reports
+                .Where(r => !string.IsNullOrEmpty(r.TargetId) &&
+                            ModerationConstants.AllowedTargetTypes.Contains(r.TargetType) &&
+                            ModerationConstants.ActiveReportStatuses.Contains(r.Status))
+                .GroupBy(r => (r.TargetType, r.TargetId))
+                .Select(g => g.First())
+                .ToList();
+
+            bool anyActionApplied = false;
+            foreach (ReportModel targetReport in distinctTargets)
+            {
+                if (await CheckAndApplyAutoActionAsync(targetReport))
+                {
+                    anyActionApplied = true;
+                }
+            }
+
+            return anyActionApplied;
+        }
+
+        public ReportModel? ExtractReportFromSnapshot(DocumentSnapshot doc)
+        {
+            if (!doc.Exists)
+                return null;
+
+            string[] authorAliases = { "reportedUserId", "reportedUid", "targetUid", "authorId", "userId" };
+
+            try
+            {
+                ReportModel model = doc.ConvertTo<ReportModel>();
+                model.TargetType = ModerationConstants.Normalize(model.TargetType);
+
+                // Ignore unsupported target types (e.g., legacy comment reports)
+                if (!ModerationConstants.AllowedTargetTypes.Contains(model.TargetType))
+                    return null;
+
+                model.Status = string.IsNullOrWhiteSpace(model.Status)
+                    ? ModerationConstants.StatusPending
+                    : ModerationConstants.Normalize(model.Status);
+
+                if (string.IsNullOrWhiteSpace(model.ReporterId))
+                {
+                    foreach (string alias in new[] { "reportedBy", "reporterUid" })
+                    {
+                        if (doc.TryGetValue(alias, out string val) && !string.IsNullOrWhiteSpace(val))
+                        {
+                            model.ReporterId = val.Trim();
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(model.TargetAuthorId))
+                {
+                    foreach (string alias in authorAliases)
+                    {
+                        if (doc.TryGetValue(alias, out string val) && !string.IsNullOrWhiteSpace(val))
+                        {
+                            model.TargetAuthorId = val.Trim();
+                            break;
+                        }
+                    }
+                }
+
+                if (model.CreatedAt.ToDateTime() <= DateTime.UnixEpoch)
+                {
+                    model.CreatedAt = doc.CreateTime ?? Timestamp.GetCurrentTimestamp();
+                }
+
+                return model;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Skipping malformed report document {DocId}.", doc.Id);
+                return null;
+            }
         }
 
         // =========================================================
         // SUBMIT REPORT & AUTO-FLAGGING
         // =========================================================
 
-        /// <summary>
-        /// ទទួល Report ថ្មីពី Flutter App, កត់ត្រាចូល History ប្រចាំឆ្នាំរបស់ Account រួចពិនិត្យចំនួនអ្នក Report។
-        /// ត្រឡប់ false ប្រសិនបើជា Report ស្ទួន។
-        /// </summary>
         public async Task<bool> SubmitReportAsync(ReportModel report)
         {
             if (report == null)
@@ -146,7 +414,6 @@ namespace EduNestAdmin.Services
             report.ReporterId = (report.ReporterId ?? string.Empty).Trim();
             report.TargetId = (report.TargetId ?? string.Empty).Trim();
             report.TargetType = ModerationConstants.Normalize(report.TargetType);
-            report.ParentPostId = string.IsNullOrWhiteSpace(report.ParentPostId) ? null : report.ParentPostId.Trim();
             report.TargetAuthorId = string.IsNullOrWhiteSpace(report.TargetAuthorId) ? null : report.TargetAuthorId.Trim();
             report.Reason = (report.Reason ?? string.Empty).Trim();
             report.Description = (report.Description ?? string.Empty).Trim();
@@ -158,9 +425,8 @@ namespace EduNestAdmin.Services
                 throw new ArgumentException("TargetId is required.", nameof(report));
 
             if (!ModerationConstants.AllowedTargetTypes.Contains(report.TargetType))
-                throw new ArgumentException("TargetType must be 'post', 'comment', or 'account'.", nameof(report));
+                throw new ArgumentException("TargetType must be 'post' or 'account'.", nameof(report));
 
-            // Resolve author UID upfront so it stays preserved even if the post/comment is auto-deleted later.
             string? resolvedAuthorUid = await ResolveAccountUidAsync(report);
             if (!string.IsNullOrEmpty(resolvedAuthorUid))
             {
@@ -175,19 +441,23 @@ namespace EduNestAdmin.Services
                 throw new InvalidOperationException("Users cannot report themselves or their own content.");
             }
 
-            SemaphoreSlim submitLock = GetSubmitLock(report.ReporterId, report.TargetId, report.TargetType);
-            await submitLock.WaitAsync();
+            SemaphoreSlim targetLock = GetTargetLock(report.TargetId, report.TargetType);
+            await targetLock.WaitAsync();
             try
             {
-                // ការពារកុំឱ្យ User ម្នាក់ Report លើ Target ដដែលស្ទួនគ្នា
                 QuerySnapshot duplicateSnapshot = await _firestore.Collection(ReportsCollection)
                     .WhereEqualTo("reporterId", report.ReporterId)
                     .WhereEqualTo("targetId", report.TargetId)
-                    .WhereEqualTo("targetType", report.TargetType)
                     .GetSnapshotAsync();
 
                 bool hasDuplicate = duplicateSnapshot.Documents.Any(doc =>
                 {
+                    string docType = doc.TryGetValue("targetType", out string tt)
+                        ? ModerationConstants.Normalize(tt)
+                        : string.Empty;
+                    if (docType != report.TargetType)
+                        return false;
+
                     if (report.TargetType != ModerationConstants.TargetAccount)
                         return true;
 
@@ -203,7 +473,7 @@ namespace EduNestAdmin.Services
 
                 report.Status = ModerationConstants.StatusPending;
                 report.CreatedAt = Timestamp.GetCurrentTimestamp();
-                report.SyncedToHistory = !string.IsNullOrEmpty(report.TargetAuthorId);
+                report.SyncedToHistory = false;
 
                 DocumentReference addedDoc = await _firestore.Collection(ReportsCollection).AddAsync(report);
                 report.Id = addedDoc.Id;
@@ -214,29 +484,31 @@ namespace EduNestAdmin.Services
                     historyEntryId = await RecordReportHistoryAsync(report.TargetAuthorId, report);
                 }
 
-                await CheckAndApplyAutoActionAsync(report, historyEntryId);
+                await CheckAndApplyAutoActionCoreAsync(report, historyEntryId);
                 return true;
             }
             finally
             {
-                submitLock.Release();
+                targetLock.Release();
             }
         }
 
-        /// <summary>
-        /// រាប់ចំនួន User ខុសៗគ្នាដែលកំពុងមាន Report សកម្ម (pending / reviewed) លើ targetId + targetType ដូចគ្នា។
-        /// </summary>
         public async Task<int> GetDistinctReporterCountAsync(string targetId, string targetType)
         {
             string normalizedType = ModerationConstants.Normalize(targetType);
             QuerySnapshot snapshot = await _firestore.Collection(ReportsCollection)
                 .WhereEqualTo("targetId", targetId)
-                .WhereEqualTo("targetType", normalizedType)
                 .GetSnapshotAsync();
 
             var distinctReporters = new HashSet<string>(StringComparer.Ordinal);
             foreach (DocumentSnapshot doc in snapshot.Documents)
             {
+                string docType = doc.TryGetValue("targetType", out string tt)
+                    ? ModerationConstants.Normalize(tt)
+                    : string.Empty;
+                if (docType != normalizedType)
+                    continue;
+
                 string status = doc.TryGetValue("status", out string s)
                     ? ModerationConstants.Normalize(s)
                     : ModerationConstants.StatusPending;
@@ -254,48 +526,46 @@ namespace EduNestAdmin.Services
             return distinctReporters.Count;
         }
 
-        /// <summary>
-        /// ពិនិត្យលក្ខខណ្ឌគ្រប់ ReportThreshold ដែល Admin បានកំណត់៖
-        /// - comment / post -> លុបចោលដោយស្វ័យប្រវត្តិ + ផ្ញើ Notification
-        /// - account -> Disable ជាមុនសិន + ទុកឱ្យ Admin ពិនិត្យ + ផ្ញើ Notification
-        /// </summary>
-        public async Task CheckAndApplyAutoActionAsync(ReportModel report, string? historyEntryId = null)
+        public async Task<bool> CheckAndApplyAutoActionAsync(ReportModel report, string? historyEntryId = null)
         {
             string targetType = ModerationConstants.Normalize(report.TargetType);
+            if (!ModerationConstants.AllowedTargetTypes.Contains(targetType))
+                return false;
+
+            SemaphoreSlim targetLock = GetTargetLock(report.TargetId, targetType);
+            await targetLock.WaitAsync();
+            try
+            {
+                return await CheckAndApplyAutoActionCoreAsync(report, historyEntryId);
+            }
+            finally
+            {
+                targetLock.Release();
+            }
+        }
+
+        private async Task<bool> CheckAndApplyAutoActionCoreAsync(ReportModel report, string? historyEntryId = null)
+        {
+            string targetType = ModerationConstants.Normalize(report.TargetType);
+            if (!ModerationConstants.AllowedTargetTypes.Contains(targetType))
+                return false;
+
             int threshold = await GetReportThresholdAsync();
             int reporterCount = await GetDistinctReporterCountAsync(report.TargetId, targetType);
 
             if (reporterCount < threshold)
-                return;
+                return false;
 
             string? authorUid = await ResolveAccountUidAsync(report);
+            authorUid = await EnsureTargetReportsSyncedToHistoryAsync(report.TargetId, targetType, authorUid);
 
-            if (targetType == ModerationConstants.TargetComment)
-            {
-                bool deleted = await DeleteCommentAsync(report.TargetId, report.ParentPostId);
-                if (deleted)
-                {
-                    await MarkTargetReportsStatusAsync(report.TargetId, targetType, ModerationConstants.StatusResolved, onlyActive: true);
-                    await UpdateHistoryActionTakenAsync(authorUid, historyEntryId, "Auto-deleted comment");
-
-                    if (!string.IsNullOrEmpty(authorUid))
-                    {
-                        await SendUserNotificationAsync(
-                            uid: authorUid,
-                            title: "Comment Removed",
-                            message: $"Your comment was automatically deleted after receiving {threshold} or more reports from users.",
-                            type: "comment_deleted",
-                            targetId: report.TargetId);
-                    }
-                }
-            }
-            else if (targetType == ModerationConstants.TargetPost)
+            if (targetType == ModerationConstants.TargetPost)
             {
                 bool deleted = await DeletePostAsync(report.TargetId);
                 if (deleted)
                 {
                     await MarkTargetReportsStatusAsync(report.TargetId, targetType, ModerationConstants.StatusResolved, onlyActive: true);
-                    await UpdateHistoryActionTakenAsync(authorUid, historyEntryId, "Auto-deleted post");
+                    await UpdateTargetHistoryActionTakenAsync(authorUid, report.TargetId, targetType, historyEntryId, "Auto-deleted post");
 
                     if (!string.IsNullOrEmpty(authorUid))
                     {
@@ -306,10 +576,13 @@ namespace EduNestAdmin.Services
                             type: "post_deleted",
                             targetId: report.TargetId);
                     }
+
+                    return true;
                 }
             }
             else if (targetType == ModerationConstants.TargetAccount && !string.IsNullOrEmpty(authorUid))
             {
+                bool changed = false;
                 DocumentSnapshot userDoc = await _firestore.Collection(UsersCollection).Document(authorUid).GetSnapshotAsync();
                 if (userDoc.Exists)
                 {
@@ -317,7 +590,8 @@ namespace EduNestAdmin.Services
                         ? ModerationConstants.Normalize(s)
                         : ModerationConstants.AccountActive;
 
-                    if (currentStatus != ModerationConstants.AccountDisabled)
+                    if (currentStatus != ModerationConstants.AccountDisabled &&
+                        currentStatus != ModerationConstants.AccountDeleted)
                     {
                         await SetAccountStatusAsync(
                             authorUid,
@@ -331,157 +605,109 @@ namespace EduNestAdmin.Services
                             message: "Your account has been temporarily disabled after receiving multiple reports. An admin will review your account.",
                             type: "account_disabled",
                             targetId: authorUid);
+
+                        await UpdateTargetHistoryActionTakenAsync(authorUid, report.TargetId, targetType, historyEntryId, "Auto-disabled account");
+                        changed = true;
                     }
                 }
 
-                await UpdateHistoryActionTakenAsync(authorUid, historyEntryId, "Auto-disabled account");
-                await MarkTargetReportsStatusAsync(report.TargetId, targetType, ModerationConstants.StatusReviewed, onlyActive: true);
+                int updatedPending = await MarkPendingTargetReportsReviewedAsync(report.TargetId, targetType);
+                if (updatedPending > 0 && !changed)
+                {
+                    await UpdateTargetHistoryActionTakenAsync(authorUid, report.TargetId, targetType, historyEntryId, "Auto-disabled account");
+                    changed = true;
+                }
+
+                return changed;
             }
+
+            return false;
+        }
+
+        private async Task<string?> EnsureTargetReportsSyncedToHistoryAsync(
+            string targetId,
+            string targetType,
+            string? knownAuthorUid)
+        {
+            QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
+                .WhereEqualTo("targetId", targetId)
+                .GetSnapshotAsync();
+
+            var targetReports = new List<ReportModel>();
+            foreach (DocumentSnapshot doc in snap.Documents)
+            {
+                ReportModel? model = ExtractReportFromSnapshot(doc);
+                if (model != null && model.TargetType == targetType)
+                {
+                    targetReports.Add(model);
+                }
+            }
+
+            if (targetReports.Count == 0)
+                return knownAuthorUid;
+
+            string? authorUid = !string.IsNullOrEmpty(knownAuthorUid)
+                ? knownAuthorUid
+                : targetReports.Select(r => r.TargetAuthorId).FirstOrDefault(u => !string.IsNullOrEmpty(u));
+
+            if (string.IsNullOrEmpty(authorUid) && targetType == ModerationConstants.TargetAccount)
+                authorUid = targetId;
+
+            if (string.IsNullOrEmpty(authorUid))
+                return null;
+
+            foreach (var r in targetReports)
+            {
+                if (string.IsNullOrEmpty(r.TargetAuthorId))
+                {
+                    r.TargetAuthorId = authorUid;
+                }
+            }
+
+            await SyncReportsToHistoryAsync(targetReports);
+            return authorUid;
         }
 
         // =========================================================
-        // REPORTED USER HISTORY & 1-YEAR AUTO-CLEAR
+        // REPORTED USER HISTORY & ANNUAL RESET (1/1 - 31/12)
         // =========================================================
 
-        /// <summary>
-        /// បំពេញ TargetAuthorId ដោយ Batch/Parallel សម្រាប់ Report ដែលខ្វះ author UID (កាត់បន្ថយការហៅ Firestore ម្ដង ១)។
-        /// </summary>
-        public async Task BatchResolveMissingAuthorsAsync(
-            IList<ReportModel> reports,
-            bool allowFullCommentScan = false)
+        public async Task BatchResolveMissingAuthorsAsync(IList<ReportModel> reports)
         {
             var targetsToResolve = reports
                 .Where(r => string.IsNullOrEmpty(r.TargetAuthorId) &&
-                            r.TargetType != ModerationConstants.TargetAccount &&
-                            (allowFullCommentScan || r.SyncedToHistory != true))
+                            r.TargetType == ModerationConstants.TargetPost &&
+                            r.SyncedToHistory != true)
                 .ToList();
 
             if (targetsToResolve.Count == 0)
                 return;
 
-            var docRefs = new List<DocumentReference>();
-            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+            var docRefs = targetsToResolve
+                .Select(r => r.TargetId)
+                .Where(id => !string.IsNullOrEmpty(id))
+                .Distinct(StringComparer.Ordinal)
+                .Select(id => _firestore.Collection(PostsCollection).Document(id))
+                .ToList();
 
-            void AddRef(DocumentReference docRef)
+            if (docRefs.Count == 0)
+                return;
+
+            var authorByPostId = new Dictionary<string, string?>(StringComparer.Ordinal);
+            IList<DocumentSnapshot> snapshots = await _firestore.GetAllSnapshotsAsync(docRefs);
+            foreach (DocumentSnapshot snap in snapshots)
             {
-                if (seenPaths.Add(docRef.Path))
-                    docRefs.Add(docRef);
+                if (snap.Exists)
+                {
+                    authorByPostId[snap.Id] = ExtractAuthorUid(snap);
+                }
             }
 
             foreach (var r in targetsToResolve)
             {
-                if (r.TargetType == ModerationConstants.TargetPost && !string.IsNullOrEmpty(r.TargetId))
+                if (authorByPostId.TryGetValue(r.TargetId, out string? uid) && !string.IsNullOrEmpty(uid))
                 {
-                    AddRef(_firestore.Collection(PostsCollection).Document(r.TargetId));
-                }
-                else if (r.TargetType == ModerationConstants.TargetComment && !string.IsNullOrEmpty(r.TargetId))
-                {
-                    if (!string.IsNullOrEmpty(r.ParentPostId))
-                    {
-                        AddRef(_firestore.Collection(PostsCollection)
-                            .Document(r.ParentPostId)
-                            .Collection("comments")
-                            .Document(r.TargetId));
-                    }
-                    AddRef(_firestore.Collection("comments").Document(r.TargetId));
-                }
-            }
-
-            var authorByPath = new Dictionary<string, string?>(StringComparer.Ordinal);
-            if (docRefs.Count > 0)
-            {
-                IList<DocumentSnapshot> snapshots = await _firestore.GetAllSnapshotsAsync(docRefs);
-                foreach (DocumentSnapshot snap in snapshots)
-                {
-                    if (snap.Exists)
-                    {
-                        authorByPath[snap.Reference.Path] = ExtractAuthorUid(snap);
-                    }
-                }
-            }
-
-            var unresolvedCommentIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var r in targetsToResolve)
-            {
-                if (r.TargetType == ModerationConstants.TargetPost)
-                {
-                    string path = _firestore.Collection(PostsCollection).Document(r.TargetId).Path;
-                    if (authorByPath.TryGetValue(path, out string? uid) && !string.IsNullOrEmpty(uid))
-                        r.TargetAuthorId = uid;
-                }
-                else if (r.TargetType == ModerationConstants.TargetComment)
-                {
-                    string? found = null;
-                    if (!string.IsNullOrEmpty(r.ParentPostId))
-                    {
-                        string directPath = _firestore.Collection(PostsCollection)
-                            .Document(r.ParentPostId)
-                            .Collection("comments")
-                            .Document(r.TargetId).Path;
-                        authorByPath.TryGetValue(directPath, out found);
-                    }
-
-                    if (string.IsNullOrEmpty(found))
-                    {
-                        string rootPath = _firestore.Collection("comments").Document(r.TargetId).Path;
-                        authorByPath.TryGetValue(rootPath, out found);
-                    }
-
-                    if (!string.IsNullOrEmpty(found))
-                        r.TargetAuthorId = found;
-                    else
-                        unresolvedCommentIds.Add(r.TargetId);
-                }
-            }
-
-            if (unresolvedCommentIds.Count > 0)
-            {
-                var commentAuthorCache = new Dictionary<string, string?>(StringComparer.Ordinal);
-                if (allowFullCommentScan)
-                {
-                    await PopulateCommentAuthorCacheAsync(commentAuthorCache);
-                }
-                else
-                {
-                    var tasks = unresolvedCommentIds.Select(async commentId =>
-                    {
-                        try
-                        {
-                            QuerySnapshot qSnap = await _firestore.CollectionGroup("comments")
-                                .WhereEqualTo("id", commentId)
-                                .Limit(1)
-                                .GetSnapshotAsync();
-                            foreach (DocumentSnapshot cDoc in qSnap.Documents)
-                            {
-                                string? uid = ExtractAuthorUid(cDoc);
-                                if (!string.IsNullOrEmpty(uid))
-                                    return (commentId, uid);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogDebug(ex, "CollectionGroup WhereEqualTo('id') lookup unavailable for comment {CommentId}.", commentId);
-                        }
-                        return (commentId, (string?)null);
-                    });
-
-                    var results = await Task.WhenAll(tasks);
-                    foreach (var (cid, uid) in results)
-                    {
-                        if (!string.IsNullOrEmpty(uid))
-                            commentAuthorCache[cid] = uid;
-                    }
-                }
-
-                foreach (var r in targetsToResolve)
-                {
-                    if (string.IsNullOrEmpty(r.TargetAuthorId) &&
-                        r.TargetType == ModerationConstants.TargetComment &&
-                        commentAuthorCache.TryGetValue(r.TargetId, out string? uid) &&
-                        !string.IsNullOrEmpty(uid))
-                    {
-                        r.TargetAuthorId = uid;
-                    }
+                    r.TargetAuthorId = uid;
                 }
             }
         }
@@ -506,27 +732,48 @@ namespace EduNestAdmin.Services
             }
         }
 
-        /// <summary>
-        /// ធ្វើសមកាលកម្ម Report ដែលមានស្រាប់ (ឬផ្ញើផ្ទាល់ពី Flutter ចូល Firestore) ចូលទៅក្នុង reported_users history ដោយស្វ័យប្រវត្តិ។
-        /// </summary>
         public async Task SyncReportsToHistoryAsync(
             IList<ReportModel> reports,
             Dictionary<string, DocumentSnapshot>? userCache = null,
-            bool allowFullCommentScan = false)
+            bool forceResync = false)
         {
-            DateTime cutoffUtc = DateTime.UtcNow.AddYears(-ModerationConstants.HistoryRetentionYears);
+            int currentCambodiaYear = ToCambodiaTime(DateTime.UtcNow).Year;
             userCache ??= new Dictionary<string, DocumentSnapshot>();
 
-            var pendingSync = reports
-                .Where(r => !string.IsNullOrEmpty(r.Id) &&
-                            (allowFullCommentScan || r.SyncedToHistory != true) &&
-                            (r.CreatedAt.ToDateTime() <= DateTime.UnixEpoch || r.CreatedAt.ToDateTime() > cutoffUtc))
-                .ToList();
+            var expiredYearReportIds = new List<string>();
+            var pendingSync = new List<ReportModel>();
+
+            foreach (ReportModel r in reports)
+            {
+                if (string.IsNullOrEmpty(r.Id))
+                    continue;
+
+                if (!ModerationConstants.AllowedTargetTypes.Contains(r.TargetType))
+                    continue;
+
+                if (!forceResync && r.SyncedToHistory == true)
+                    continue;
+
+                DateTime createdUtc = r.CreatedAt.ToDateTime();
+                if (createdUtc > DateTime.UnixEpoch && ToCambodiaTime(createdUtc).Year < currentCambodiaYear)
+                {
+                    if (r.SyncedToHistory != true)
+                        expiredYearReportIds.Add(r.Id);
+                    continue;
+                }
+
+                pendingSync.Add(r);
+            }
+
+            if (expiredYearReportIds.Count > 0)
+            {
+                await MarkReportsSyncedFlagBatchAsync(expiredYearReportIds);
+            }
 
             if (pendingSync.Count == 0)
                 return;
 
-            await BatchResolveMissingAuthorsAsync(pendingSync, allowFullCommentScan);
+            await BatchResolveMissingAuthorsAsync(pendingSync);
 
             var resolvedUids = pendingSync
                 .Select(r => r.TargetType == ModerationConstants.TargetAccount && string.IsNullOrEmpty(r.TargetAuthorId)
@@ -564,18 +811,22 @@ namespace EduNestAdmin.Services
                 await RecordReportHistoryAsync(authorUid, report, actionTaken, userCache);
             }
 
-            // Mark unresolvable reports as synced so future page loads don't repeatedly re-query deleted content
             if (unresolvableReportIds.Count > 0)
             {
-                for (int i = 0; i < unresolvableReportIds.Count; i += FirestoreBatchChunkSize)
+                await MarkReportsSyncedFlagBatchAsync(unresolvableReportIds);
+            }
+        }
+
+        private async Task MarkReportsSyncedFlagBatchAsync(List<string> reportIds)
+        {
+            for (int i = 0; i < reportIds.Count; i += FirestoreBatchChunkSize)
+            {
+                WriteBatch batch = _firestore.StartBatch();
+                foreach (string id in reportIds.Skip(i).Take(FirestoreBatchChunkSize))
                 {
-                    WriteBatch batch = _firestore.StartBatch();
-                    foreach (string id in unresolvableReportIds.Skip(i).Take(FirestoreBatchChunkSize))
-                    {
-                        batch.Update(_firestore.Collection(ReportsCollection).Document(id), "syncedToHistory", true);
-                    }
-                    await batch.CommitAsync();
+                    batch.Update(_firestore.Collection(ReportsCollection).Document(id), "syncedToHistory", true);
                 }
+                await batch.CommitAsync();
             }
         }
 
@@ -585,147 +836,150 @@ namespace EduNestAdmin.Services
             string actionTaken = "Recorded",
             Dictionary<string, DocumentSnapshot>? userCache = null)
         {
-            DocumentReference summaryRef = _firestore.Collection(ReportedUsersCollection).Document(uid);
-            DocumentReference entryRef = !string.IsNullOrEmpty(report.Id)
-                ? summaryRef.Collection(HistorySubcollection).Document(report.Id)
-                : summaryRef.Collection(HistorySubcollection).Document();
-
-            if (!string.IsNullOrEmpty(report.Id))
+            SemaphoreSlim userLock = GetUserHistoryLock(uid);
+            await userLock.WaitAsync();
+            try
             {
-                DocumentSnapshot existingEntry = await entryRef.GetSnapshotAsync();
-                if (existingEntry.Exists)
+                Timestamp now = Timestamp.GetCurrentTimestamp();
+                DateTime nowUtc = now.ToDateTime();
+                Timestamp reportTimestamp = report.CreatedAt.ToDateTime() > DateTime.UnixEpoch
+                    ? report.CreatedAt
+                    : now;
+                DateTime reportUtc = reportTimestamp.ToDateTime();
+
+                int currentCambodiaYear = ToCambodiaTime(nowUtc).Year;
+                int reportCambodiaYear = ToCambodiaTime(reportUtc).Year;
+
+                if (reportCambodiaYear < currentCambodiaYear)
                 {
                     await MarkReportSyncedAsync(report.Id, uid);
-                    return entryRef.Id;
+                    report.SyncedToHistory = true;
+                    return null;
                 }
-            }
 
-            DocumentSnapshot summarySnap = await summaryRef.GetSnapshotAsync();
+                DocumentReference summaryRef = _firestore.Collection(ReportedUsersCollection).Document(uid);
+                DocumentReference entryRef = !string.IsNullOrEmpty(report.Id)
+                    ? summaryRef.Collection(HistorySubcollection).Document(report.Id)
+                    : summaryRef.Collection(HistorySubcollection).Document();
 
-            Timestamp now = Timestamp.GetCurrentTimestamp();
-            DateTime nowUtc = now.ToDateTime();
-            Timestamp reportTimestamp = report.CreatedAt.ToDateTime() > DateTime.UnixEpoch
-                ? report.CreatedAt
-                : now;
-            DateTime reportUtc = reportTimestamp.ToDateTime();
+                DocumentSnapshot summarySnap = await summaryRef.GetSnapshotAsync();
+                bool startNewCycle = !summarySnap.Exists;
 
-            bool startNewCycle = !summarySnap.Exists;
-            if (summarySnap.Exists &&
-                summarySnap.TryGetValue("nextClearAt", out Timestamp existingClearAt) &&
-                existingClearAt.ToDateTime() <= nowUtc)
-            {
-                await ClearAccountHistoryAsync(uid);
-                startNewCycle = true;
-            }
-
-            // Read latest user profile metadata snapshot if available
-            string userName = string.Empty;
-            string userEmail = string.Empty;
-            string accountStatus = ModerationConstants.AccountActive;
-
-            DocumentSnapshot? userSnap = null;
-            if (userCache != null && userCache.TryGetValue(uid, out var cachedUser))
-            {
-                userSnap = cachedUser;
-            }
-            else
-            {
-                userSnap = await _firestore.Collection(UsersCollection).Document(uid).GetSnapshotAsync();
-                if (userCache != null)
+                if (summarySnap.Exists && IsSummaryExpiredForCalendarYear(summarySnap, currentCambodiaYear, nowUtc))
                 {
-                    userCache[uid] = userSnap;
+                    await ClearAccountHistoryAsync(uid);
+                    startNewCycle = true;
                 }
-            }
-
-            if (userSnap.Exists)
-            {
-                userName = userSnap.TryGetValue("name", out string n) ? n : string.Empty;
-                userEmail = userSnap.TryGetValue("email", out string e) ? e : string.Empty;
-                accountStatus = userSnap.TryGetValue("accountStatus", out string st)
-                    ? ModerationConstants.Normalize(st)
-                    : ModerationConstants.AccountActive;
-            }
-            else
-            {
-                accountStatus = ModerationConstants.AccountDeleted;
-            }
-
-            int total = 0;
-            int postCount = 0;
-            int commentCount = 0;
-            int accountCount = 0;
-            Timestamp cycleStartedAt = reportTimestamp;
-            Timestamp lastReportedAt = reportTimestamp;
-            Timestamp nextClearAt = Timestamp.FromDateTime(reportUtc.AddYears(ModerationConstants.HistoryRetentionYears));
-
-            if (!startNewCycle && summarySnap.Exists)
-            {
-                total = ReadInt(summarySnap, "totalReportsInYear");
-                postCount = ReadInt(summarySnap, "postReportsCount");
-                commentCount = ReadInt(summarySnap, "commentReportsCount");
-                accountCount = ReadInt(summarySnap, "accountReportsCount");
-
-                if (summarySnap.TryGetValue("cycleStartedAt", out Timestamp existingStart))
+                else if (!string.IsNullOrEmpty(report.Id))
                 {
-                    cycleStartedAt = reportUtc < existingStart.ToDateTime() ? reportTimestamp : existingStart;
-                    nextClearAt = Timestamp.FromDateTime(cycleStartedAt.ToDateTime().AddYears(ModerationConstants.HistoryRetentionYears));
+                    DocumentSnapshot existingEntry = await entryRef.GetSnapshotAsync();
+                    if (existingEntry.Exists)
+                    {
+                        await MarkReportSyncedAsync(report.Id, uid);
+                        report.SyncedToHistory = true;
+                        return entryRef.Id;
+                    }
                 }
-                else if (summarySnap.TryGetValue("nextClearAt", out Timestamp existingNext))
+
+                string userName = string.Empty;
+                string userEmail = string.Empty;
+                string accountStatus = ModerationConstants.AccountActive;
+
+                DocumentSnapshot? userSnap = null;
+                if (userCache != null && userCache.TryGetValue(uid, out var cachedUser))
                 {
-                    nextClearAt = existingNext;
+                    userSnap = cachedUser;
                 }
-
-                if (summarySnap.TryGetValue("lastReportedAt", out Timestamp existingLast) &&
-                    existingLast.ToDateTime() > reportUtc)
+                else
                 {
-                    lastReportedAt = existingLast;
+                    userSnap = await _firestore.Collection(UsersCollection).Document(uid).GetSnapshotAsync();
+                    if (userCache != null)
+                    {
+                        userCache[uid] = userSnap;
+                    }
                 }
+
+                if (userSnap.Exists)
+                {
+                    userName = userSnap.TryGetValue("name", out string n) ? n : string.Empty;
+                    userEmail = userSnap.TryGetValue("email", out string e) ? e : string.Empty;
+                    accountStatus = userSnap.TryGetValue("accountStatus", out string st)
+                        ? ModerationConstants.Normalize(st)
+                        : ModerationConstants.AccountActive;
+                }
+                else
+                {
+                    accountStatus = ModerationConstants.AccountDeleted;
+                }
+
+                int total = 0;
+                int postCount = 0;
+                int accountCount = 0;
+
+                // Annual cycle always spans 01/01/YYYY - 31/12/YYYY (clears on 01/01/(YYYY+1))
+                Timestamp cycleStartedAt = GetYearStartTimestampUtc(reportCambodiaYear);
+                Timestamp nextClearAt = GetNextYearStartTimestampUtc(reportCambodiaYear);
+                Timestamp lastReportedAt = reportTimestamp;
+
+                if (!startNewCycle && summarySnap.Exists)
+                {
+                    total = ReadInt(summarySnap, "totalReportsInYear");
+                    postCount = ReadInt(summarySnap, "postReportsCount");
+                    accountCount = ReadInt(summarySnap, "accountReportsCount");
+
+                    if (summarySnap.TryGetValue("lastReportedAt", out Timestamp existingLast) &&
+                        existingLast.ToDateTime() > reportUtc)
+                    {
+                        lastReportedAt = existingLast;
+                    }
+                }
+
+                total++;
+                switch (ModerationConstants.Normalize(report.TargetType))
+                {
+                    case ModerationConstants.TargetPost:
+                        postCount++;
+                        break;
+                    case ModerationConstants.TargetAccount:
+                        accountCount++;
+                        break;
+                }
+
+                await summaryRef.SetAsync(new Dictionary<string, object>
+                {
+                    { "uid", uid },
+                    { "userName", userName },
+                    { "userEmail", userEmail },
+                    { "accountStatus", accountStatus },
+                    { "totalReportsInYear", total },
+                    { "postReportsCount", postCount },
+                    { "accountReportsCount", accountCount },
+                    { "lastReportedAt", lastReportedAt },
+                    { "cycleYear", reportCambodiaYear },
+                    { "cycleStartedAt", cycleStartedAt },
+                    { "nextClearAt", nextClearAt }
+                }, SetOptions.MergeAll);
+
+                await entryRef.SetAsync(new Dictionary<string, object>
+                {
+                    { "reportId", report.Id ?? string.Empty },
+                    { "targetType", ModerationConstants.Normalize(report.TargetType) },
+                    { "targetId", report.TargetId },
+                    { "reporterId", report.ReporterId },
+                    { "reason", report.Reason },
+                    { "description", report.Description },
+                    { "actionTaken", actionTaken },
+                    { "createdAt", reportTimestamp }
+                });
+
+                await MarkReportSyncedAsync(report.Id, uid);
+                report.SyncedToHistory = true;
+                return entryRef.Id;
             }
-
-            total++;
-            switch (ModerationConstants.Normalize(report.TargetType))
+            finally
             {
-                case ModerationConstants.TargetPost:
-                    postCount++;
-                    break;
-                case ModerationConstants.TargetComment:
-                    commentCount++;
-                    break;
-                case ModerationConstants.TargetAccount:
-                    accountCount++;
-                    break;
+                userLock.Release();
             }
-
-            await summaryRef.SetAsync(new Dictionary<string, object>
-            {
-                { "uid", uid },
-                { "userName", userName },
-                { "userEmail", userEmail },
-                { "accountStatus", accountStatus },
-                { "totalReportsInYear", total },
-                { "postReportsCount", postCount },
-                { "commentReportsCount", commentCount },
-                { "accountReportsCount", accountCount },
-                { "lastReportedAt", lastReportedAt },
-                { "cycleStartedAt", cycleStartedAt },
-                { "nextClearAt", nextClearAt }
-            }, SetOptions.MergeAll);
-
-            await entryRef.SetAsync(new Dictionary<string, object>
-            {
-                { "reportId", report.Id ?? string.Empty },
-                { "targetType", ModerationConstants.Normalize(report.TargetType) },
-                { "targetId", report.TargetId },
-                { "parentPostId", report.ParentPostId ?? string.Empty },
-                { "reporterId", report.ReporterId },
-                { "reason", report.Reason },
-                { "description", report.Description },
-                { "actionTaken", actionTaken },
-                { "createdAt", reportTimestamp }
-            });
-
-            await MarkReportSyncedAsync(report.Id, uid);
-            return entryRef.Id;
         }
 
         private async Task MarkReportSyncedAsync(string? reportId, string authorUid)
@@ -747,51 +1001,87 @@ namespace EduNestAdmin.Services
             }
         }
 
-        private async Task UpdateHistoryActionTakenAsync(string? uid, string? historyEntryId, string actionTaken)
+        private async Task UpdateTargetHistoryActionTakenAsync(
+            string? uid,
+            string targetId,
+            string targetType,
+            string? historyEntryId,
+            string actionTaken)
         {
-            if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(historyEntryId))
+            if (string.IsNullOrEmpty(uid))
                 return;
 
             try
             {
-                DocumentReference entryRef = _firestore
+                CollectionReference historyCol = _firestore
                     .Collection(ReportedUsersCollection)
                     .Document(uid)
-                    .Collection(HistorySubcollection)
-                    .Document(historyEntryId);
+                    .Collection(HistorySubcollection);
 
-                await entryRef.UpdateAsync("actionTaken", actionTaken);
+                QuerySnapshot snap = await historyCol
+                    .WhereEqualTo("targetId", targetId)
+                    .GetSnapshotAsync();
+
+                var docsToUpdate = snap.Documents.Where(d =>
+                {
+                    string t = d.TryGetValue("targetType", out string rawType)
+                        ? ModerationConstants.Normalize(rawType)
+                        : string.Empty;
+                    return t == targetType;
+                }).ToList();
+
+                if (docsToUpdate.Count > 0)
+                {
+                    for (int i = 0; i < docsToUpdate.Count; i += FirestoreBatchChunkSize)
+                    {
+                        WriteBatch batch = _firestore.StartBatch();
+                        foreach (DocumentSnapshot doc in docsToUpdate.Skip(i).Take(FirestoreBatchChunkSize))
+                        {
+                            batch.Update(doc.Reference, "actionTaken", actionTaken);
+                        }
+                        await batch.CommitAsync();
+                    }
+                }
+                else if (!string.IsNullOrEmpty(historyEntryId))
+                {
+                    await historyCol.Document(historyEntryId).UpdateAsync("actionTaken", actionTaken);
+                }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not update actionTaken on history entry {EntryId} for user {Uid}.", historyEntryId, uid);
+                _logger.LogWarning(ex, "Could not update actionTaken on history entries for user {Uid} / target {TargetId}.", uid, targetId);
             }
         }
 
-        /// <summary>
-        /// លុបប្រវត្តិ Report ដែលមានអាយុគ្រប់ ១ ឆ្នាំចោលដោយស្វ័យប្រវត្តិ។
-        /// </summary>
         public async Task<int> ClearExpiredReportHistoriesAsync()
         {
-            Timestamp now = Timestamp.GetCurrentTimestamp();
-            QuerySnapshot expiredSnap = await _firestore
+            DateTime nowUtc = DateTime.UtcNow;
+            int currentCambodiaYear = ToCambodiaTime(nowUtc).Year;
+
+            QuerySnapshot snapshot = await _firestore
                 .Collection(ReportedUsersCollection)
-                .WhereLessThanOrEqualTo("nextClearAt", now)
                 .GetSnapshotAsync();
 
-            int clearedCount = 0;
-            foreach (DocumentSnapshot doc in expiredSnap.Documents)
+            var expiredUids = new List<string>();
+            foreach (DocumentSnapshot doc in snapshot.Documents)
             {
-                await ClearAccountHistoryAsync(doc.Id);
-                clearedCount++;
+                if (!doc.Exists)
+                    continue;
+
+                if (IsSummaryExpiredForCalendarYear(doc, currentCambodiaYear, nowUtc))
+                {
+                    expiredUids.Add(doc.Id);
+                }
             }
 
-            return clearedCount;
+            if (expiredUids.Count > 0)
+            {
+                await Task.WhenAll(expiredUids.Select(ClearAccountHistoryAsync));
+            }
+
+            return expiredUids.Count;
         }
 
-        /// <summary>
-        /// Clear ប្រវត្តិ Report ទាំងអស់របស់ Account មួយចោល (រក្សាស្ថានភាព Account ក្នុង users collection ដដែល)។
-        /// </summary>
         public async Task ClearAccountHistoryAsync(string uid)
         {
             if (string.IsNullOrWhiteSpace(uid))
@@ -813,6 +1103,7 @@ namespace EduNestAdmin.Services
                 .GetSnapshotAsync();
 
             DateTime nowUtc = DateTime.UtcNow;
+            int currentCambodiaYear = ToCambodiaTime(nowUtc).Year;
             var activeDocs = new List<DocumentSnapshot>();
             var expiredUids = new List<string>();
 
@@ -821,8 +1112,7 @@ namespace EduNestAdmin.Services
                 if (!doc.Exists)
                     continue;
 
-                if (doc.TryGetValue("nextClearAt", out Timestamp clearTs) &&
-                    clearTs.ToDateTime() <= nowUtc)
+                if (IsSummaryExpiredForCalendarYear(doc, currentCambodiaYear, nowUtc))
                 {
                     expiredUids.Add(doc.Id);
                     continue;
@@ -848,7 +1138,6 @@ namespace EduNestAdmin.Services
 
             await BatchFetchUsersAsync(allUids, cachedUsers);
 
-            // Only fetch 'history' subcollections when the History tab is actually open, and fetch in parallel
             var entriesByUid = new Dictionary<string, List<ReportedAccountHistoryEntry>>(StringComparer.Ordinal);
             if (includeHistoryEntries)
             {
@@ -863,15 +1152,15 @@ namespace EduNestAdmin.Services
                         {
                             Id = h.Id,
                             ReportId = h.TryGetValue("reportId", out string rId) ? rId : string.Empty,
-                            TargetType = h.TryGetValue("targetType", out string tType) ? tType : string.Empty,
+                            TargetType = h.TryGetValue("targetType", out string tType) ? ModerationConstants.Normalize(tType) : string.Empty,
                             TargetId = h.TryGetValue("targetId", out string tId) ? tId : string.Empty,
-                            ParentPostId = h.TryGetValue("parentPostId", out string pId) && !string.IsNullOrEmpty(pId) ? pId : null,
                             ReporterId = h.TryGetValue("reporterId", out string repId) ? repId : string.Empty,
                             Reason = h.TryGetValue("reason", out string reason) ? reason : string.Empty,
                             Description = h.TryGetValue("description", out string desc) ? desc : string.Empty,
                             ActionTaken = h.TryGetValue("actionTaken", out string act) ? act : string.Empty,
                             CreatedAt = h.TryGetValue("createdAt", out Timestamp cTs) ? cTs.ToDateTime() : DateTime.MinValue
                         })
+                        .Where(e => ModerationConstants.AllowedTargetTypes.Contains(e.TargetType))
                         .OrderByDescending(e => e.CreatedAt)
                         .ToList();
 
@@ -917,14 +1206,22 @@ namespace EduNestAdmin.Services
                     }
                 }
 
-                int totalInYear = ReadInt(doc, "totalReportsInYear");
                 int postCount = ReadInt(doc, "postReportsCount");
-                int commentCount = ReadInt(doc, "commentReportsCount");
                 int accountCount = ReadInt(doc, "accountReportsCount");
+                int totalInYear = ReadInt(doc, "totalReportsInYear");
 
                 DateTime? lastReportedAt = doc.TryGetValue("lastReportedAt", out Timestamp lastTs) ? lastTs.ToDateTime() : null;
                 DateTime? cycleStartedAt = doc.TryGetValue("cycleStartedAt", out Timestamp startTs) ? startTs.ToDateTime() : null;
                 DateTime? nextClearAt = doc.TryGetValue("nextClearAt", out Timestamp nextTs) ? nextTs.ToDateTime() : null;
+
+                if (!doc.ContainsField("cycleYear"))
+                {
+                    int refYear = lastReportedAt.HasValue
+                        ? ToCambodiaTime(lastReportedAt.Value).Year
+                        : currentCambodiaYear;
+                    cycleStartedAt = GetYearStartTimestampUtc(refYear).ToDateTime();
+                    nextClearAt = GetNextYearStartTimestampUtc(refYear).ToDateTime();
+                }
 
                 entriesByUid.TryGetValue(doc.Id, out var entries);
 
@@ -936,7 +1233,6 @@ namespace EduNestAdmin.Services
                     AccountStatus = accountStatus,
                     TotalReportsInYear = totalInYear,
                     PostReportsCount = postCount,
-                    CommentReportsCount = commentCount,
                     AccountReportsCount = accountCount,
                     LastReportedAt = lastReportedAt,
                     CycleStartedAt = cycleStartedAt,
@@ -970,7 +1266,6 @@ namespace EduNestAdmin.Services
             if (!snap.Exists)
                 return;
 
-            // When resolving or dismissing, close all active reports pointing to the same target.
             if ((normalizedStatus == ModerationConstants.StatusResolved ||
                  normalizedStatus == ModerationConstants.StatusDismissed) &&
                 snap.TryGetValue("targetId", out string targetId) &&
@@ -984,9 +1279,6 @@ namespace EduNestAdmin.Services
             await docRef.UpdateAsync("status", normalizedStatus);
         }
 
-        /// <summary>
-        /// Admin កំណត់ស្ថានភាព Account៖ "disabled", "warning" (ផ្ញើ Notification ប៉ុណ្ណោះ), ឬ "active"
-        /// </summary>
         public async Task SetAccountStatusAsync(
             string uid,
             string status,
@@ -1027,7 +1319,7 @@ namespace EduNestAdmin.Services
                 }
                 else if (normalizedStatus == ModerationConstants.AccountWarning)
                 {
-                    var (warnTitle, warnMessage, warnType, warnTargetId, warnPostId, warnCommentId) =
+                    var (warnTitle, warnMessage, warnType, warnTargetId, warnPostId) =
                         await BuildWarningNotificationDetailsAsync(uid, reportId);
 
                     await SendUserNotificationAsync(
@@ -1036,8 +1328,7 @@ namespace EduNestAdmin.Services
                         message: warnMessage,
                         type: warnType,
                         targetId: warnTargetId,
-                        postId: warnPostId,
-                        commentId: warnCommentId);
+                        postId: warnPostId);
                 }
                 else if (normalizedStatus == ModerationConstants.AccountDisabled)
                 {
@@ -1060,9 +1351,6 @@ namespace EduNestAdmin.Services
             }
         }
 
-        /// <summary>
-        /// Admin សម្រេចចិត្តលុប Account ចោលជាស្ថាពរ (Firestore + Firebase Authentication)
-        /// </summary>
         public async Task DeleteAccountAsync(string uid, string? reportId = null)
         {
             if (string.IsNullOrWhiteSpace(uid))
@@ -1077,7 +1365,6 @@ namespace EduNestAdmin.Services
 
             await SyncReportedUserAccountStatusAsync(uid, ModerationConstants.AccountDeleted);
 
-            // លុបចេញពី Firebase Authentication ផងដែរ (មិនឱ្យបង្ក error ប្រសិនបើមិនមានក្នុង Auth)
             if (FirebaseApp.DefaultInstance != null)
             {
                 try
@@ -1110,104 +1397,36 @@ namespace EduNestAdmin.Services
         public async Task<bool> DeleteReportedContentAsync(
             string targetId,
             string targetType,
-            string? parentPostId = null,
             string? knownAuthorUid = null)
         {
             if (string.IsNullOrWhiteSpace(targetId))
                 throw new ArgumentException("TargetId is required.", nameof(targetId));
 
             string normalizedType = ModerationConstants.Normalize(targetType);
+            if (normalizedType != ModerationConstants.TargetPost)
+                return false;
+
             string? authorUid = !string.IsNullOrWhiteSpace(knownAuthorUid)
                 ? knownAuthorUid
-                : await ResolveAccountUidAsync(targetId, normalizedType, parentPostId);
+                : await ResolveAccountUidAsync(targetId, normalizedType);
 
-            bool deleted = false;
-            if (normalizedType == ModerationConstants.TargetPost)
-            {
-                deleted = await DeletePostAsync(targetId);
-            }
-            else if (normalizedType == ModerationConstants.TargetComment)
-            {
-                deleted = await DeleteCommentAsync(targetId, parentPostId);
-            }
+            await EnsureTargetReportsSyncedToHistoryAsync(targetId, normalizedType, authorUid);
 
-            // Close all active reports on this content target regardless of whether it was already removed
+            bool deleted = await DeletePostAsync(targetId);
+
             await MarkTargetReportsStatusAsync(targetId, normalizedType, ModerationConstants.StatusResolved, onlyActive: true);
 
             if (deleted && !string.IsNullOrEmpty(authorUid))
             {
-                string title = normalizedType == ModerationConstants.TargetPost ? "Post Removed" : "Comment Removed";
-                string msg = normalizedType == ModerationConstants.TargetPost
-                    ? "Your post was removed by an admin for violating community standards."
-                    : "Your comment was removed by an admin for violating community standards.";
-
                 await SendUserNotificationAsync(
                     uid: authorUid,
-                    title: title,
-                    message: msg,
-                    type: normalizedType == ModerationConstants.TargetPost ? "post_deleted" : "comment_deleted",
+                    title: "Post Removed",
+                    message: "Your post was removed by an admin for violating community standards.",
+                    type: "post_deleted",
                     targetId: targetId);
             }
 
             return deleted;
-        }
-
-        private async Task<bool> DeleteCommentAsync(string commentId, string? parentPostId)
-        {
-            if (!string.IsNullOrEmpty(parentPostId))
-            {
-                DocumentReference docRef = _firestore.Collection(PostsCollection)
-                    .Document(parentPostId)
-                    .Collection("comments")
-                    .Document(commentId);
-
-                DocumentSnapshot snap = await docRef.GetSnapshotAsync();
-                if (snap.Exists)
-                {
-                    await docRef.DeleteAsync();
-                    InvalidateCommentGroupCache();
-                    return true;
-                }
-            }
-
-            DocumentReference rootCommentRef = _firestore.Collection("comments").Document(commentId);
-            DocumentSnapshot rootSnap = await rootCommentRef.GetSnapshotAsync();
-            if (rootSnap.Exists)
-            {
-                await rootCommentRef.DeleteAsync();
-                InvalidateCommentGroupCache();
-                return true;
-            }
-
-            try
-            {
-                Query commentQuery = _firestore.CollectionGroup("comments")
-                    .WhereEqualTo("id", commentId)
-                    .Limit(1);
-
-                QuerySnapshot commentSnapshot = await commentQuery.GetSnapshotAsync();
-                foreach (DocumentSnapshot commentDoc in commentSnapshot.Documents)
-                {
-                    await commentDoc.Reference.DeleteAsync();
-                    InvalidateCommentGroupCache();
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "CollectionGroup comment deletion fallback failed for comment {CommentId}.", commentId);
-            }
-
-            // Final fallback: locate document by ID across CollectionGroup("comments")
-            var cache = await GetOrLoadCommentGroupCacheAsync();
-            if (cache.TryGetValue(commentId, out DocumentSnapshot? foundSnap) && foundSnap.Exists)
-            {
-                await foundSnap.Reference.DeleteAsync();
-                InvalidateCommentGroupCache();
-                return true;
-            }
-
-            return false;
         }
 
         private async Task<bool> DeletePostAsync(string postId)
@@ -1247,21 +1466,56 @@ namespace EduNestAdmin.Services
             string normalizedType = ModerationConstants.Normalize(targetType);
             QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
                 .WhereEqualTo("targetId", targetId)
-                .WhereEqualTo("targetType", normalizedType)
                 .GetSnapshotAsync();
 
             var docsToUpdate = snap.Documents.Where(doc =>
             {
-                if (!onlyActive)
-                    return true;
+                string docType = doc.TryGetValue("targetType", out string tt)
+                    ? ModerationConstants.Normalize(tt)
+                    : string.Empty;
+                if (docType != normalizedType)
+                    return false;
 
                 string status = doc.TryGetValue("status", out string s)
                     ? ModerationConstants.Normalize(s)
                     : ModerationConstants.StatusPending;
+
+                if (status == newStatus)
+                    return false;
+
+                if (!onlyActive)
+                    return true;
+
                 return ModerationConstants.ActiveReportStatuses.Contains(status);
             }).ToList();
 
             await UpdateStatusInBatchesAsync(docsToUpdate, newStatus);
+        }
+
+        private async Task<int> MarkPendingTargetReportsReviewedAsync(string targetId, string targetType)
+        {
+            string normalizedType = ModerationConstants.Normalize(targetType);
+            QuerySnapshot snap = await _firestore.Collection(ReportsCollection)
+                .WhereEqualTo("targetId", targetId)
+                .GetSnapshotAsync();
+
+            var pendingDocs = snap.Documents.Where(doc =>
+            {
+                string docType = doc.TryGetValue("targetType", out string tt)
+                    ? ModerationConstants.Normalize(tt)
+                    : string.Empty;
+                if (docType != normalizedType)
+                    return false;
+
+                string status = doc.TryGetValue("status", out string s)
+                    ? ModerationConstants.Normalize(s)
+                    : ModerationConstants.StatusPending;
+
+                return status == ModerationConstants.StatusPending;
+            }).ToList();
+
+            await UpdateStatusInBatchesAsync(pendingDocs, ModerationConstants.StatusReviewed);
+            return pendingDocs.Count;
         }
 
         private async Task MarkAuthorReportsResolvedAsync(string authorUid)
@@ -1317,12 +1571,11 @@ namespace EduNestAdmin.Services
             }
         }
 
-        private async Task<(string Title, string Message, string Type, string TargetId, string? PostId, string? CommentId)>
+        private async Task<(string Title, string Message, string Type, string TargetId, string? PostId)>
             BuildWarningNotificationDetailsAsync(string uid, string? reportId)
         {
             string targetType = ModerationConstants.TargetAccount;
             string targetId = uid;
-            string? parentPostId = null;
             string reason = string.Empty;
 
             if (!string.IsNullOrWhiteSpace(reportId))
@@ -1340,64 +1593,12 @@ namespace EduNestAdmin.Services
                     if (reportSnap.TryGetValue("targetId", out string rawTargetId) && !string.IsNullOrWhiteSpace(rawTargetId))
                         targetId = rawTargetId.Trim();
 
-                    if (reportSnap.TryGetValue("parentPostId", out string rawParentPostId) && !string.IsNullOrWhiteSpace(rawParentPostId))
-                        parentPostId = rawParentPostId.Trim();
-
                     if (reportSnap.TryGetValue("reason", out string rawReason) && !string.IsNullOrWhiteSpace(rawReason))
                         reason = rawReason.Trim();
                 }
             }
 
             string reasonSuffix = string.IsNullOrWhiteSpace(reason) ? string.Empty : $" (Reason: {reason})";
-
-            if (targetType == ModerationConstants.TargetComment)
-            {
-                string commentText = string.Empty;
-                DocumentSnapshot? commentDoc = null;
-
-                if (!string.IsNullOrEmpty(parentPostId))
-                {
-                    var snap = await _firestore.Collection(PostsCollection)
-                        .Document(parentPostId)
-                        .Collection("comments")
-                        .Document(targetId)
-                        .GetSnapshotAsync();
-                    if (snap.Exists)
-                        commentDoc = snap;
-                }
-
-                if (commentDoc == null)
-                {
-                    var rootSnap = await _firestore.Collection("comments").Document(targetId).GetSnapshotAsync();
-                    if (rootSnap.Exists)
-                        commentDoc = rootSnap;
-                }
-
-                if (commentDoc == null)
-                {
-                    var cache = await GetOrLoadCommentGroupCacheAsync();
-                    cache.TryGetValue(targetId, out commentDoc);
-                }
-
-                if (commentDoc != null && commentDoc.Exists)
-                {
-                    commentText = ExtractStringField(commentDoc, "text", "comment", "content", "message", "body", "caption", "description");
-                    var parentPostRef = commentDoc.Reference.Parent?.Parent;
-                    if (string.IsNullOrEmpty(parentPostId) &&
-                        parentPostRef != null &&
-                        parentPostRef.Parent.Id == PostsCollection)
-                    {
-                        parentPostId = parentPostRef.Id;
-                    }
-                }
-
-                string snippet = TruncateSnippet(commentText, 80);
-                string message = string.IsNullOrEmpty(snippet)
-                    ? $"Your comment received a warning from the admin due to a report{reasonSuffix}."
-                    : $"Your comment (\"{snippet}\") received a warning from the admin due to a report{reasonSuffix}.";
-
-                return ("Comment Warning", message, "comment_warning", targetId, parentPostId, targetId);
-            }
 
             if (targetType == ModerationConstants.TargetPost)
             {
@@ -1413,14 +1614,14 @@ namespace EduNestAdmin.Services
                     ? $"Your post received a warning from the admin due to a report{reasonSuffix}."
                     : $"Your post (\"{postSnippet}\") received a warning from the admin due to a report{reasonSuffix}.";
 
-                return ("Post Warning", message, "post_warning", targetId, targetId, null);
+                return ("Post Warning", message, "post_warning", targetId, targetId);
             }
 
             string accountMessage = string.IsNullOrWhiteSpace(reason)
                 ? "Your account received a warning from the admin due to reported activity."
                 : $"Your account received a warning from the admin due to a report{reasonSuffix}.";
 
-            return ("Account Warning", accountMessage, "account_warning", uid, null, null);
+            return ("Account Warning", accountMessage, "account_warning", uid, null);
         }
 
         private static string TruncateSnippet(string text, int maxLength)
@@ -1438,8 +1639,7 @@ namespace EduNestAdmin.Services
             string message,
             string type,
             string targetId,
-            string? postId = null,
-            string? commentId = null)
+            string? postId = null)
         {
             DocumentReference docRef = _firestore.Collection(NotificationsCollection).Document();
             var data = new Dictionary<string, object>
@@ -1462,20 +1662,10 @@ namespace EduNestAdmin.Services
                 data["postId"] = postId;
             }
 
-            if (!string.IsNullOrWhiteSpace(commentId))
-            {
-                data["commentId"] = commentId;
-            }
-
             await docRef.SetAsync(data);
         }
 
-        public Task<string?> ResolveAccountUidAsync(ReportModel report) =>
-            ResolveAccountUidAsync(report, null);
-
-        public async Task<string?> ResolveAccountUidAsync(
-            ReportModel report,
-            Dictionary<string, string?>? commentAuthorCache)
+        public async Task<string?> ResolveAccountUidAsync(ReportModel report)
         {
             if (!string.IsNullOrEmpty(report.TargetAuthorId))
                 return report.TargetAuthorId;
@@ -1484,134 +1674,32 @@ namespace EduNestAdmin.Services
             if (targetType == ModerationConstants.TargetAccount)
                 return report.TargetId;
 
-            return await GetContentAuthorUidAsync(report.TargetId, targetType, report.ParentPostId, commentAuthorCache);
+            if (targetType == ModerationConstants.TargetPost)
+            {
+                try
+                {
+                    DocumentSnapshot postDoc = await _firestore.Collection(PostsCollection)
+                        .Document(report.TargetId).GetSnapshotAsync();
+
+                    return postDoc.Exists ? ExtractAuthorUid(postDoc) : null;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed resolving author UID for post/{TargetId}.", report.TargetId);
+                }
+            }
+
+            return null;
         }
 
-        public Task<string?> ResolveAccountUidAsync(string targetId, string targetType, string? parentPostId = null)
+        public Task<string?> ResolveAccountUidAsync(string targetId, string targetType)
         {
             var stub = new ReportModel
             {
                 TargetId = targetId,
-                TargetType = targetType,
-                ParentPostId = parentPostId
+                TargetType = targetType
             };
-            return ResolveAccountUidAsync(stub, null);
-        }
-
-        private async Task<string?> GetContentAuthorUidAsync(
-            string targetId,
-            string targetType,
-            string? parentPostId,
-            Dictionary<string, string?>? commentAuthorCache)
-        {
-            try
-            {
-                if (targetType == ModerationConstants.TargetPost)
-                {
-                    DocumentSnapshot postDoc = await _firestore.Collection(PostsCollection)
-                        .Document(targetId).GetSnapshotAsync();
-
-                    return postDoc.Exists ? ExtractAuthorUid(postDoc) : null;
-                }
-
-                if (targetType == ModerationConstants.TargetComment)
-                {
-                    if (!string.IsNullOrEmpty(parentPostId))
-                    {
-                        DocumentSnapshot directComment = await _firestore.Collection(PostsCollection)
-                            .Document(parentPostId)
-                            .Collection("comments")
-                            .Document(targetId)
-                            .GetSnapshotAsync();
-
-                        if (directComment.Exists)
-                        {
-                            string? uid = ExtractAuthorUid(directComment);
-                            if (!string.IsNullOrEmpty(uid))
-                                return uid;
-                        }
-                    }
-
-                    // Check root "comments" collection in case comments are stored at root level
-                    DocumentSnapshot rootComment = await _firestore.Collection("comments")
-                        .Document(targetId)
-                        .GetSnapshotAsync();
-
-                    if (rootComment.Exists)
-                    {
-                        string? uid = ExtractAuthorUid(rootComment);
-                        if (!string.IsNullOrEmpty(uid))
-                            return uid;
-                    }
-
-                    // Fallback to CollectionGroup query on field "id"
-                    try
-                    {
-                        Query commentQuery = _firestore.CollectionGroup("comments")
-                            .WhereEqualTo("id", targetId)
-                            .Limit(1);
-
-                        QuerySnapshot commentSnapshot = await commentQuery.GetSnapshotAsync();
-                        foreach (DocumentSnapshot commentDoc in commentSnapshot.Documents)
-                        {
-                            string? uid = ExtractAuthorUid(commentDoc);
-                            if (!string.IsNullOrEmpty(uid))
-                                return uid;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogDebug(ex, "CollectionGroup WhereEqualTo('id') lookup unavailable for comment {CommentId}.", targetId);
-                    }
-
-                    // Final fallback: scan CollectionGroup("comments") once per request/sync to match by Document ID
-                    if (commentAuthorCache != null)
-                    {
-                        if (!commentAuthorCache.ContainsKey("__loaded__"))
-                        {
-                            await PopulateCommentAuthorCacheAsync(commentAuthorCache);
-                        }
-
-                        if (commentAuthorCache.TryGetValue(targetId, out string? cachedUid))
-                            return cachedUid;
-                    }
-                }
-
-                return null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed resolving author UID for {TargetType}/{TargetId}.", targetType, targetId);
-                return null;
-            }
-        }
-
-        private async Task PopulateCommentAuthorCacheAsync(Dictionary<string, string?> cache)
-        {
-            cache["__loaded__"] = null;
-            try
-            {
-                QuerySnapshot groupSnap = await _firestore.CollectionGroup("comments").GetSnapshotAsync();
-                foreach (DocumentSnapshot doc in groupSnap.Documents)
-                {
-                    if (!doc.Exists)
-                        continue;
-
-                    string? authorUid = ExtractAuthorUid(doc);
-                    if (string.IsNullOrEmpty(authorUid))
-                        continue;
-
-                    cache[doc.Id] = authorUid;
-                    if (doc.TryGetValue("id", out string idField) && !string.IsNullOrEmpty(idField))
-                    {
-                        cache[idField] = authorUid;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Unable to scan CollectionGroup('comments') for author resolution.");
-            }
+            return ResolveAccountUidAsync(stub);
         }
 
         public async Task BatchPopulateContentPreviewsAsync(
@@ -1621,42 +1709,20 @@ namespace EduNestAdmin.Services
             if (cases.Count == 0)
                 return;
 
-            var docRefs = new List<DocumentReference>();
-            var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+            var postRefs = cases
+                .Where(c => c.TargetType == ModerationConstants.TargetPost && !string.IsNullOrEmpty(c.TargetId))
+                .Select(c => c.TargetId)
+                .Distinct(StringComparer.Ordinal)
+                .Select(id => _firestore.Collection(PostsCollection).Document(id))
+                .ToList();
 
-            void AddRef(DocumentReference docRef)
+            var postById = new Dictionary<string, DocumentSnapshot>(StringComparer.Ordinal);
+            if (postRefs.Count > 0)
             {
-                if (seenPaths.Add(docRef.Path))
-                    docRefs.Add(docRef);
-            }
-
-            foreach (var c in cases)
-            {
-                if (c.TargetType == ModerationConstants.TargetPost && !string.IsNullOrEmpty(c.TargetId))
-                {
-                    AddRef(_firestore.Collection(PostsCollection).Document(c.TargetId));
-                }
-                else if (c.TargetType == ModerationConstants.TargetComment && !string.IsNullOrEmpty(c.TargetId))
-                {
-                    if (!string.IsNullOrEmpty(c.ParentPostId))
-                    {
-                        AddRef(_firestore.Collection(PostsCollection).Document(c.ParentPostId));
-                        AddRef(_firestore.Collection(PostsCollection)
-                            .Document(c.ParentPostId)
-                            .Collection("comments")
-                            .Document(c.TargetId));
-                    }
-                    AddRef(_firestore.Collection("comments").Document(c.TargetId));
-                }
-            }
-
-            var docByPath = new Dictionary<string, DocumentSnapshot>(StringComparer.Ordinal);
-            if (docRefs.Count > 0)
-            {
-                IList<DocumentSnapshot> snaps = await _firestore.GetAllSnapshotsAsync(docRefs);
+                IList<DocumentSnapshot> snaps = await _firestore.GetAllSnapshotsAsync(postRefs);
                 foreach (var snap in snaps)
                 {
-                    docByPath[snap.Reference.Path] = snap;
+                    postById[snap.Id] = snap;
                 }
             }
 
@@ -1664,44 +1730,11 @@ namespace EduNestAdmin.Services
             {
                 if (c.TargetType == ModerationConstants.TargetPost)
                 {
-                    string path = _firestore.Collection(PostsCollection).Document(c.TargetId).Path;
-                    if (docByPath.TryGetValue(path, out var postSnap) && postSnap.Exists)
+                    if (postById.TryGetValue(c.TargetId, out var postSnap) && postSnap.Exists)
                     {
                         PopulatePreviewFromPost(c.Content, postSnap);
                         if (string.IsNullOrEmpty(c.AccountUid))
                             c.AccountUid = ExtractAuthorUid(postSnap);
-                    }
-                }
-                else if (c.TargetType == ModerationConstants.TargetComment)
-                {
-                    DocumentSnapshot? commentSnap = null;
-                    if (!string.IsNullOrEmpty(c.ParentPostId))
-                    {
-                        string directPath = _firestore.Collection(PostsCollection)
-                            .Document(c.ParentPostId)
-                            .Collection("comments")
-                            .Document(c.TargetId).Path;
-                        docByPath.TryGetValue(directPath, out commentSnap);
-
-                        string parentPostPath = _firestore.Collection(PostsCollection).Document(c.ParentPostId).Path;
-                        if (docByPath.TryGetValue(parentPostPath, out var parentPostSnap) && parentPostSnap.Exists)
-                        {
-                            c.Content.ParentPostText = ExtractStringField(parentPostSnap, "content", "text", "caption", "description", "title", "body");
-                            c.Content.ParentPostImageUrl = ExtractImageUrls(parentPostSnap).FirstOrDefault() ?? string.Empty;
-                        }
-                    }
-
-                    if (commentSnap == null || !commentSnap.Exists)
-                    {
-                        string rootPath = _firestore.Collection("comments").Document(c.TargetId).Path;
-                        docByPath.TryGetValue(rootPath, out commentSnap);
-                    }
-
-                    if (commentSnap != null && commentSnap.Exists)
-                    {
-                        PopulatePreviewFromComment(c.Content, commentSnap);
-                        if (string.IsNullOrEmpty(c.AccountUid))
-                            c.AccountUid = ExtractAuthorUid(commentSnap);
                     }
                 }
                 else if (c.TargetType == ModerationConstants.TargetAccount)
@@ -1717,162 +1750,11 @@ namespace EduNestAdmin.Services
             }
         }
 
-        public async Task<object> ResolveSingleCommentPreviewAsync(string commentId, string? parentPostId = null)
-        {
-            if (string.IsNullOrWhiteSpace(commentId))
-                return new { found = false };
-
-            DocumentSnapshot? commentDoc = null;
-            if (!string.IsNullOrWhiteSpace(parentPostId))
-            {
-                var snap = await _firestore.Collection(PostsCollection)
-                    .Document(parentPostId)
-                    .Collection("comments")
-                    .Document(commentId)
-                    .GetSnapshotAsync();
-                if (snap.Exists)
-                    commentDoc = snap;
-            }
-
-            if (commentDoc == null)
-            {
-                var rootSnap = await _firestore.Collection("comments").Document(commentId).GetSnapshotAsync();
-                if (rootSnap.Exists)
-                    commentDoc = rootSnap;
-            }
-
-            if (commentDoc == null)
-            {
-                var cache = await GetOrLoadCommentGroupCacheAsync();
-                cache.TryGetValue(commentId, out commentDoc);
-            }
-
-            if (commentDoc == null || !commentDoc.Exists)
-                return new { found = false };
-
-            var preview = new ReportedContentPreview();
-            PopulatePreviewFromComment(preview, commentDoc);
-
-            // Also resolve parent post if the comment lives under posts/{postId}/comments/{commentId}
-            var parentPostRef = commentDoc.Reference.Parent?.Parent;
-            string resolvedParentPostId = parentPostId ?? string.Empty;
-            if (parentPostRef != null &&
-                parentPostRef.Parent.Id == PostsCollection)
-            {
-                resolvedParentPostId = parentPostRef.Id;
-                var postSnap = await parentPostRef.GetSnapshotAsync();
-                if (postSnap.Exists)
-                {
-                    preview.ParentPostText = ExtractStringField(postSnap, "content", "text", "caption", "description", "title", "body");
-                    preview.ParentPostImageUrl = ExtractImageUrls(postSnap).FirstOrDefault() ?? string.Empty;
-                }
-            }
-
-            string? authorUid = ExtractAuthorUid(commentDoc);
-            string authorName = string.Empty;
-            string authorEmail = string.Empty;
-            string authorStatus = ModerationConstants.AccountActive;
-
-            if (!string.IsNullOrEmpty(authorUid))
-            {
-                var userSnap = await _firestore.Collection(UsersCollection).Document(authorUid).GetSnapshotAsync();
-                if (!userSnap.Exists)
-                {
-                    authorStatus = ModerationConstants.AccountDeleted;
-                }
-                else
-                {
-                    authorName = ExtractStringField(userSnap, "name", "username", "displayName");
-                    authorEmail = ExtractStringField(userSnap, "email");
-                    authorStatus = userSnap.TryGetValue("accountStatus", out string s) && !string.IsNullOrEmpty(s)
-                        ? ModerationConstants.Normalize(s)
-                        : ModerationConstants.AccountActive;
-                }
-            }
-
-            return new
-            {
-                found = true,
-                text = preview.Text,
-                imageUrls = preview.ImageUrls,
-                parentPostId = resolvedParentPostId,
-                parentPostText = preview.ParentPostText,
-                parentPostImageUrl = preview.ParentPostImageUrl,
-                authorUid = authorUid ?? string.Empty,
-                authorName,
-                authorEmail,
-                authorStatus
-            };
-        }
-
-        private async Task<Dictionary<string, DocumentSnapshot>> GetOrLoadCommentGroupCacheAsync()
-        {
-            if (_commentGroupCache != null &&
-                DateTime.UtcNow - _commentGroupCachedAtUtc < CommentGroupCacheDuration)
-            {
-                return _commentGroupCache;
-            }
-
-            await _commentGroupLock.WaitAsync();
-            try
-            {
-                if (_commentGroupCache != null &&
-                    DateTime.UtcNow - _commentGroupCachedAtUtc < CommentGroupCacheDuration)
-                {
-                    return _commentGroupCache;
-                }
-
-                var dict = new Dictionary<string, DocumentSnapshot>(StringComparer.Ordinal);
-                try
-                {
-                    QuerySnapshot groupSnap = await _firestore.CollectionGroup("comments").GetSnapshotAsync();
-                    foreach (DocumentSnapshot doc in groupSnap.Documents)
-                    {
-                        if (!doc.Exists)
-                            continue;
-
-                        dict[doc.Id] = doc;
-                        if (doc.TryGetValue("id", out string idField) && !string.IsNullOrEmpty(idField))
-                        {
-                            dict[idField] = doc;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Unable to load CollectionGroup('comments') cache.");
-                }
-
-                _commentGroupCache = dict;
-                _commentGroupCachedAtUtc = DateTime.UtcNow;
-                return _commentGroupCache;
-            }
-            finally
-            {
-                _commentGroupLock.Release();
-            }
-        }
-
-        private void InvalidateCommentGroupCache()
-        {
-            _commentGroupCache = null;
-            _commentGroupCachedAtUtc = DateTime.MinValue;
-        }
-
         private static void PopulatePreviewFromPost(ReportedContentPreview preview, DocumentSnapshot doc)
         {
             preview.ContentExists = true;
             preview.Title = ExtractStringField(doc, "title", "subject", "headline");
             preview.Text = ExtractStringField(doc, "content", "text", "caption", "description", "body", "detail");
-            preview.ImageUrls = ExtractImageUrls(doc);
-            if (doc.TryGetValue("createdAt", out Timestamp ts))
-                preview.ContentCreatedAt = ts.ToDateTime();
-        }
-
-        private static void PopulatePreviewFromComment(ReportedContentPreview preview, DocumentSnapshot doc)
-        {
-            preview.ContentExists = true;
-            preview.Text = ExtractStringField(doc, "text", "comment", "content", "message", "body", "caption", "description");
             preview.ImageUrls = ExtractImageUrls(doc);
             if (doc.TryGetValue("createdAt", out Timestamp ts))
                 preview.ContentCreatedAt = ts.ToDateTime();
@@ -1944,11 +1826,18 @@ namespace EduNestAdmin.Services
             return null;
         }
 
-        private SemaphoreSlim GetSubmitLock(string reporterId, string targetId, string targetType)
+        private SemaphoreSlim GetTargetLock(string targetId, string targetType)
         {
-            int hash = HashCode.Combine(reporterId, targetId, targetType);
-            int index = (hash & int.MaxValue) % _submitLocks.Length;
-            return _submitLocks[index];
+            int hash = HashCode.Combine(targetId, ModerationConstants.Normalize(targetType));
+            int index = (hash & int.MaxValue) % _targetLocks.Length;
+            return _targetLocks[index];
+        }
+
+        private SemaphoreSlim GetUserHistoryLock(string uid)
+        {
+            int hash = StringComparer.Ordinal.GetHashCode(uid);
+            int index = (hash & int.MaxValue) % _userHistoryLocks.Length;
+            return _userHistoryLocks[index];
         }
 
         private static int ReadInt(DocumentSnapshot doc, string field, int fallback = 0)

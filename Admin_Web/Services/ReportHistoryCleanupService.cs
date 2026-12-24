@@ -1,3 +1,4 @@
+
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,11 +8,12 @@ using Microsoft.Extensions.Logging;
 namespace EduNestAdmin.Services
 {
     /// <summary>
-    /// Background worker ដែលពិនិត្យ និង Clear ប្រវត្តិ Report ដែលមានអាយុគ្រប់ ១ ឆ្នាំរៀងរាល់ 24 ម៉ោងម្ដង។
+    /// Background worker ដែលតាមដាន Report ថ្មីៗពី Firestore (ដើម្បីលុប Post និង Auto-Disable Account ពេលគ្រប់ចំនួន)
+    /// និងពិនិត្យ Clear ប្រវត្តិ Report ប្រចាំឆ្នាំ (1/1 - 31/12) ចោលទាំងអស់រៀងរាល់ 1 ម៉ោងម្ដង។
     /// </summary>
     public class ReportHistoryCleanupService : BackgroundService
     {
-        private static readonly TimeSpan CleanupInterval = TimeSpan.FromHours(24);
+        private static readonly TimeSpan CleanupInterval = TimeSpan.FromHours(1);
         private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(10);
 
         private readonly ReportFlaggingService _reportFlaggingService;
@@ -26,6 +28,14 @@ namespace EduNestAdmin.Services
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            var listenerTask = _reportFlaggingService.RunRealtimeReportListenerAsync(stoppingToken);
+            var cleanupTask = RunPeriodicCleanupAsync(stoppingToken);
+
+            await Task.WhenAll(listenerTask, cleanupTask);
+        }
+
+        private async Task RunPeriodicCleanupAsync(CancellationToken stoppingToken)
         {
             try
             {
@@ -51,12 +61,12 @@ namespace EduNestAdmin.Services
                 int cleared = await _reportFlaggingService.ClearExpiredReportHistoriesAsync();
                 if (cleared > 0)
                 {
-                    _logger.LogInformation("Auto-cleared 1-year report history for {Count} account(s).", cleared);
+                    _logger.LogInformation("Auto-cleared annual report history for {Count} account(s).", cleared);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error while running 1-year report history cleanup.");
+                _logger.LogError(ex, "Error while running annual report history cleanup.");
             }
         }
     }

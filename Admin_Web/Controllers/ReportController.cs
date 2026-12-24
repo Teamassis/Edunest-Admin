@@ -15,12 +15,12 @@ namespace EduNestAdmin.Controllers
     {
         public string ReporterId { get; set; } = string.Empty;
         public string TargetId { get; set; } = string.Empty;
-        public string TargetType { get; set; } = string.Empty; // "post", "comment", "account"
+        public string TargetType { get; set; } = string.Empty; // "post" or "account"
         public string? TargetAuthorId { get; set; }
-        public string? ParentPostId { get; set; }
         public string Reason { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
     }
+
     public class ReportsController : Controller
     {
         private readonly ReportFlaggingService _reportFlaggingService;
@@ -55,7 +55,6 @@ namespace EduNestAdmin.Controllers
 
             string reasonFilter = string.IsNullOrWhiteSpace(reason) ? "all" : reason.Trim();
 
-            // Wave 1: fetch threshold, reports, and reported_users summaries in parallel
             var thresholdTask = _reportFlaggingService.GetReportThresholdAsync();
             var reportsTask = _firebaseService.Firestore
                 .Collection("reports")
@@ -72,28 +71,34 @@ namespace EduNestAdmin.Controllers
             QuerySnapshot reportedUsersSnap = reportedUsersTask.Result;
 
             var reports = ExtractReports(snapshot);
-
             var userDocCache = new Dictionary<string, DocumentSnapshot>();
 
-            // Wave 2: batch-sync any un-synced reports (no full CollectionGroup scan on normal load)
             bool syncedAny = reports.Any(r => r.SyncedToHistory != true);
             if (syncedAny)
             {
-                await _reportFlaggingService.SyncReportsToHistoryAsync(reports, userDocCache, allowFullCommentScan: false);
+                await _reportFlaggingService.SyncReportsToHistoryAsync(reports, userDocCache);
                 reportedUsersSnap = await _firebaseService.Firestore.Collection("reported_users").GetSnapshotAsync();
             }
             else
             {
-                await _reportFlaggingService.BatchResolveMissingAuthorsAsync(reports, allowFullCommentScan: false);
+                await _reportFlaggingService.BatchResolveMissingAuthorsAsync(reports);
             }
 
-            // Group reports into cases by (TargetType, TargetId)
+            bool autoActedAny = await _reportFlaggingService.EvaluateActiveReportsFromListAsync(reports);
+            if (autoActedAny)
+            {
+                snapshot = await _firebaseService.Firestore
+                    .Collection("reports")
+                    .OrderByDescending("createdAt")
+                    .GetSnapshotAsync();
+                reports = ExtractReports(snapshot);
+                reportedUsersSnap = await _firebaseService.Firestore.Collection("reported_users").GetSnapshotAsync();
+            }
+
             var allCases = BuildCases(reports, threshold);
 
-            // Wave 3: batch-fetch content previews (posts, comments, parent posts)
             await _reportFlaggingService.BatchPopulateContentPreviewsAsync(allCases, userDocCache);
 
-            // Wave 4: batch-fetch all referenced users in a single RPC
             var allAuthorUids = allCases
                 .Select(c => c.AccountUid)
                 .Where(uid => !string.IsNullOrEmpty(uid))
@@ -120,7 +125,6 @@ namespace EduNestAdmin.Controllers
                 }
             }
 
-            // Collect available reasons (standard + any custom reason present in Firestore)
             var reasonSet = new HashSet<string>(ModerationConstants.StandardReportReasons, StringComparer.OrdinalIgnoreCase);
             foreach (var r in reports)
             {
@@ -147,7 +151,6 @@ namespace EduNestAdmin.Controllers
                 ? caseKey
                 : filteredCases.FirstOrDefault()?.CaseKey;
 
-            // Wave 5: only fetch history subcollections when viewing the History tab
             var reportedAccounts = await _reportFlaggingService.GetReportedAccountsHistoryAsync(
                 threshold,
                 includeHistoryEntries: activeTab == "history",
@@ -172,16 +175,6 @@ namespace EduNestAdmin.Controllers
             return View(viewModel);
         }
 
-        [HttpGet]
-        public async Task<IActionResult> GetCommentPreview(string commentId, string? parentPostId = null)
-        {
-            if (string.IsNullOrWhiteSpace(commentId))
-                return Json(new { found = false });
-
-            object result = await _reportFlaggingService.ResolveSingleCommentPreviewAsync(commentId.Trim(), parentPostId?.Trim());
-            return Json(result);
-        }
-
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] CreateReportRequest? req)
         {
@@ -194,7 +187,6 @@ namespace EduNestAdmin.Controllers
                 TargetId = req.TargetId,
                 TargetType = req.TargetType,
                 TargetAuthorId = req.TargetAuthorId,
-                ParentPostId = req.ParentPostId,
                 Reason = req.Reason,
                 Description = req.Description
             };
@@ -261,7 +253,6 @@ namespace EduNestAdmin.Controllers
         public async Task<IActionResult> DeleteReportedContent(
             string targetId,
             string targetType,
-            string? parentPostId = null,
             string? authorUid = null,
             string? caseKey = null,
             string? statusFilter = "all")
@@ -272,7 +263,7 @@ namespace EduNestAdmin.Controllers
                 return RedirectToAction(nameof(Index), new { tab = "reports", status = statusFilter ?? "all", caseKey });
             }
 
-            bool deleted = await _reportFlaggingService.DeleteReportedContentAsync(targetId, targetType, parentPostId, authorUid);
+            bool deleted = await _reportFlaggingService.DeleteReportedContentAsync(targetId, targetType, authorUid);
             TempData["SuccessMessage"] = deleted
                 ? $"Removed {targetType} '{targetId}' and resolved active reports."
                 : $"Content '{targetId}' was already absent; active reports marked resolved.";
@@ -280,7 +271,6 @@ namespace EduNestAdmin.Controllers
             return RedirectToAction(nameof(Index), new { tab = "reports", status = statusFilter ?? "all", caseKey });
         }
 
-        // Admin កំណត់ Disable / Warning / Active
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateAccountStatus(
@@ -311,7 +301,6 @@ namespace EduNestAdmin.Controllers
             return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", caseKey });
         }
 
-        // Admin សម្រេចចិត្ត Delete Account
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteAccount(
@@ -356,7 +345,7 @@ namespace EduNestAdmin.Controllers
 
             var reports = ExtractReports(snapshot);
 
-            await _reportFlaggingService.SyncReportsToHistoryAsync(reports, allowFullCommentScan: true);
+            await _reportFlaggingService.SyncReportsToHistoryAsync(reports, forceResync: true);
             TempData["SuccessMessage"] = "Synced existing reports into Reported Accounts History.";
             return RedirectToAction(nameof(Index), new { tab = "history" });
         }
@@ -404,7 +393,6 @@ namespace EduNestAdmin.Controllers
                 string? accountUid = ordered.Select(r => r.TargetAuthorId).FirstOrDefault(u => !string.IsNullOrEmpty(u))
                     ?? (g.Key.TargetType == ModerationConstants.TargetAccount ? g.Key.TargetId : null);
 
-                string? parentPostId = ordered.Select(r => r.ParentPostId).FirstOrDefault(p => !string.IsNullOrEmpty(p));
                 string primaryReportId = ordered
                     .FirstOrDefault(r => ModerationConstants.ActiveReportStatuses.Contains(r.Status))?.Id
                     ?? latest.Id
@@ -415,7 +403,6 @@ namespace EduNestAdmin.Controllers
                     CaseKey = $"{g.Key.TargetType}:{g.Key.TargetId}",
                     TargetId = g.Key.TargetId,
                     TargetType = g.Key.TargetType,
-                    ParentPostId = parentPostId,
                     PrimaryReportId = primaryReportId,
                     CaseStatus = caseStatus,
                     PrimaryReason = primaryReason,
@@ -447,39 +434,16 @@ namespace EduNestAdmin.Controllers
         private List<ReportModel> ExtractReports(QuerySnapshot snapshot)
         {
             var reports = new List<ReportModel>();
-            string[] authorAliases = { "reportedUserId", "reportedUid", "targetUid", "authorId", "userId" };
-
             foreach (DocumentSnapshot doc in snapshot.Documents)
             {
-                try
+                ReportModel? model = _reportFlaggingService.ExtractReportFromSnapshot(doc);
+                if (model != null)
                 {
-                    ReportModel model = doc.ConvertTo<ReportModel>();
-                    model.TargetType = ModerationConstants.Normalize(model.TargetType);
-                    model.Status = string.IsNullOrWhiteSpace(model.Status)
-                        ? ModerationConstants.StatusPending
-                        : ModerationConstants.Normalize(model.Status);
-
-                    if (string.IsNullOrWhiteSpace(model.TargetAuthorId))
-                    {
-                        foreach (string alias in authorAliases)
-                        {
-                            if (doc.TryGetValue(alias, out string val) && !string.IsNullOrWhiteSpace(val))
-                            {
-                                model.TargetAuthorId = val.Trim();
-                                break;
-                            }
-                        }
-                    }
-
                     reports.Add(model);
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Skipping malformed report document {DocId}.", doc.Id);
-                }
             }
-
             return reports;
         }
     }
 }
+

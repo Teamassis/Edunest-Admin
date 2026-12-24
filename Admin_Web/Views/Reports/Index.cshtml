@@ -1,5 +1,6 @@
 @model EduNestAdmin.Models.ReportsPageViewModel
 @using EduNestAdmin.Models
+@using EduNestAdmin.Services
 @using System.Text.Json
 @{
     ViewData["Title"] = "Moderation & Review Console";
@@ -99,16 +100,6 @@
         background: #f8fafc;
     }
 
-    .mc-comment-quote {
-        background: #fff;
-        border-left: 4px solid #ef4444;
-        border-radius: 8px;
-        padding: 12px 14px;
-        font-size: 15px;
-        color: #0f172a;
-        box-shadow: 0 1px 3px rgba(0,0,0,.04);
-    }
-
     .mc-attachment-frame {
         background: #0f172a;
         border-radius: 12px;
@@ -176,7 +167,7 @@
                 <span class="badge bg-primary-subtle text-primary">Integrity &amp; Review Console</span>
             </div>
             <div class="text-muted small">
-                Inspect reported posts, comments, and accounts, review report categories, and enforce moderation rules.
+                Inspect reported posts and accounts, review report categories, and enforce moderation rules.
             </div>
         </div>
 
@@ -196,9 +187,9 @@
             <form method="post" asp-action="UpdateThreshold" asp-controller="Reports" class="d-flex align-items-center gap-1 bg-light border rounded-3 px-2 py-1">
                 <input type="hidden" name="returnTab" value="@Model.ActiveTab" />
                 <span class="small text-muted me-1">Threshold:</span>
-                <button type="button" class="btn btn-xs py-0 px-2 @(Model.ReportThreshold == 2 ? "btn-primary" : "btn-outline-secondary")" onclick="setThresholdInput(2)">2</button>
-                <button type="button" class="btn btn-xs py-0 px-2 @(Model.ReportThreshold == 3 ? "btn-primary" : "btn-outline-secondary")" onclick="setThresholdInput(3)">3</button>
-                <button type="button" class="btn btn-xs py-0 px-2 @(Model.ReportThreshold == 5 ? "btn-primary" : "btn-outline-secondary")" onclick="setThresholdInput(5)">5</button>
+                <button type="button" class="btn btn-xs py-0 px-2 @(Model.ReportThreshold == 2 ? "btn-primary" : "btn-outline-secondary")" onclick="setThresholdInput(2, true)">2</button>
+                <button type="button" class="btn btn-xs py-0 px-2 @(Model.ReportThreshold == 3 ? "btn-primary" : "btn-outline-secondary")" onclick="setThresholdInput(3, true)">3</button>
+                <button type="button" class="btn btn-xs py-0 px-2 @(Model.ReportThreshold == 5 ? "btn-primary" : "btn-outline-secondary")" onclick="setThresholdInput(5, true)">5</button>
                 <input id="reportThresholdInput"
                        type="number"
                        name="reportThreshold"
@@ -336,7 +327,7 @@
                              onclick="selectCase('@c.CaseKey')">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <span class="badge rounded-pill @statusBadge">@statusLabel</span>
-                                <small class="text-muted">@c.LatestReportAt.ToString("MM-dd HH:mm")</small>
+                                <small class="text-muted">@ReportFlaggingService.ToCambodiaTime(c.LatestReportAt).ToString("MM-dd HH:mm")</small>
                             </div>
                             <div class="d-flex align-items-center gap-1 mb-1">
                                 <span class="badge bg-light text-dark border text-uppercase" style="font-size: 10px;">@c.TargetType</span>
@@ -415,7 +406,7 @@
                             <input type="hidden" name="caseKey" class="js-case-key" />
                             <button type="submit" class="btn btn-outline-success btn-sm w-100 text-start">
                                 <strong>Resolve (Keep Content)</strong>
-                                <div class="small text-muted">Close reports and keep post/comment</div>
+                                <div class="small text-muted">Close reports and keep post</div>
                             </button>
                         </form>
 
@@ -431,16 +422,15 @@
                         </form>
 
                         <form method="post" asp-action="DeleteReportedContent" asp-controller="Reports" id="deleteContentForm"
-                              onsubmit="return confirm('Delete this reported post/comment from Firestore?');">
+                              onsubmit="return confirm('Delete this reported post from Firestore?');">
                             <input type="hidden" name="targetId" class="js-target-id" />
                             <input type="hidden" name="targetType" class="js-target-type" />
-                            <input type="hidden" name="parentPostId" class="js-parent-post-id" />
                             <input type="hidden" name="authorUid" class="js-account-uid" />
                             <input type="hidden" name="caseKey" class="js-case-key" />
                             <input type="hidden" name="statusFilter" value="@Model.StatusFilter" />
                             <button type="submit" class="btn btn-outline-danger btn-sm w-100 text-start">
-                                <strong>Remove Reported Content</strong>
-                                <div class="small">Delete post/comment + resolve reports</div>
+                                <strong>Remove Reported Post</strong>
+                                <div class="small">Delete post + resolve reports</div>
                             </button>
                         </form>
                     </div>
@@ -506,9 +496,9 @@ else
     <div class="card border rounded-3 shadow-sm">
         <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
             <div>
-                <h6 class="fw-bold mb-0">Reported Accounts History (1-Year Retention)</h6>
+                <h6 class="fw-bold mb-0">Reported Accounts History (Annual Cycle: Jan 1 – Dec 31)</h6>
                 <small class="text-muted">
-                    Each account's report history is automatically cleared 1 year after its first report in the cycle.
+                    All report history within each calendar year (Jan 1 – Dec 31) is automatically cleared at the start of the new year (Jan 1).
                 </small>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
@@ -525,7 +515,7 @@ else
 
         @if (!Model.ReportedAccounts.Any())
         {
-            <div class="text-center text-muted py-5">No reported account history recorded yet.</div>
+            <div class="text-center text-muted py-5">No reported account history recorded for the current year yet.</div>
         }
         else
         {
@@ -535,7 +525,7 @@ else
                         <tr>
                             <th>Account</th>
                             <th>Status</th>
-                            <th>Reports (1 Year)</th>
+                            <th>Reports (This Year)</th>
                             <th>Breakdown</th>
                             <th>Last Reported</th>
                             <th>Auto-Clear Date</th>
@@ -553,6 +543,12 @@ else
                                 ModerationConstants.AccountWarning => "bg-warning-subtle text-warning-emphasis",
                                 _ => "bg-success-subtle text-success"
                             };
+                            string lastReportedText = acc.LastReportedAt.HasValue
+                                ? ReportFlaggingService.ToCambodiaTime(acc.LastReportedAt.Value).ToString("yyyy-MM-dd")
+                                : "-";
+                            string nextClearText = acc.NextClearAt.HasValue
+                                ? ReportFlaggingService.ToCambodiaTime(acc.NextClearAt.Value).ToString("yyyy-MM-dd")
+                                : "-";
 
                             <tr data-search="@($"{acc.UserName} {acc.UserEmail} {acc.Uid}".ToLowerInvariant())">
                                 <td>
@@ -577,11 +573,10 @@ else
                                 </td>
                                 <td class="small text-muted">
                                     Post: <strong>@acc.PostReportsCount</strong> |
-                                    Comment: <strong>@acc.CommentReportsCount</strong> |
                                     Account: <strong>@acc.AccountReportsCount</strong>
                                 </td>
-                                <td class="small text-muted">@(acc.LastReportedAt?.ToString("yyyy-MM-dd") ?? "-")</td>
-                                <td class="small text-muted">@(acc.NextClearAt?.ToString("yyyy-MM-dd") ?? "-")</td>
+                                <td class="small text-muted">@lastReportedText</td>
+                                <td class="small text-muted">@nextClearText</td>
                                 <td class="text-end">
                                     <div class="d-inline-flex flex-wrap justify-content-end gap-1">
                                         <button type="button"
@@ -637,6 +632,9 @@ else
             @for (int i = 0; i < Model.ReportedAccounts.Count; i++)
             {
                 var acc = Model.ReportedAccounts[i];
+                string modalClearText = acc.NextClearAt.HasValue
+                    ? ReportFlaggingService.ToCambodiaTime(acc.NextClearAt.Value).ToString("yyyy-MM-dd")
+                    : "-";
                 <div class="modal fade" id="historyModal-@i" tabindex="-1" aria-hidden="true">
                     <div class="modal-dialog modal-lg modal-dialog-scrollable">
                         <div class="modal-content">
@@ -645,7 +643,7 @@ else
                                     <h5 class="modal-title mb-0">
                                         Report History: @(string.IsNullOrWhiteSpace(acc.UserName) ? acc.Uid : acc.UserName)
                                     </h5>
-                                    <small class="text-muted">UID: <code>@acc.Uid</code> · Auto-clears on @(acc.NextClearAt?.ToString("yyyy-MM-dd") ?? "-")</small>
+                                    <small class="text-muted">UID: <code>@acc.Uid</code> · Auto-clears on @modalClearText</small>
                                 </div>
                                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                             </div>
@@ -665,7 +663,7 @@ else
                                                         <span class="badge bg-secondary-subtle text-secondary">@entry.TargetType</span>
                                                         <strong class="ms-1">@entry.Reason</strong>
                                                     </div>
-                                                    <small class="text-muted">@entry.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</small>
+                                                    <small class="text-muted">@ReportFlaggingService.ToCambodiaTime(entry.CreatedAt).ToString("yyyy-MM-dd HH:mm")</small>
                                                 </div>
                                                 @if (!string.IsNullOrWhiteSpace(entry.Description))
                                                 {
@@ -694,9 +692,17 @@ else
 
 @section Scripts {
     <script>
-        function setThresholdInput(val) {
+        function setThresholdInput(val, autoSubmit) {
             const input = document.getElementById('reportThresholdInput');
-            if (input) input.value = val;
+            if (!input) return;
+            input.value = val;
+            if (autoSubmit && input.form) {
+                if (typeof input.form.requestSubmit === 'function') {
+                    input.form.requestSubmit();
+                } else {
+                    input.form.submit();
+                }
+            }
         }
 
         const casesData = @Html.Raw(casesJson);
@@ -732,6 +738,14 @@ else
             }
         }
 
+        function formatCambodiaDateTime(isoString) {
+            if (!isoString) return '';
+            const d = new Date(isoString);
+            if (isNaN(d.getTime())) return '';
+            const kh = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+            return kh.toISOString().slice(0, 16).replace('T', ' ');
+        }
+
         function selectCase(caseKey) {
             currentCaseKey = caseKey;
             document.querySelectorAll('.mc-case-card').forEach(el => {
@@ -741,35 +755,6 @@ else
             if (!c) return;
             renderCaseDetail(c);
             renderRightPanel(c);
-
-            // If comment preview wasn't resolved by direct path, try on-demand resolution
-            if (c.targetType === 'comment' && !c.content.contentExists && !c._commentLookupTried) {
-                c._commentLookupTried = true;
-                const url = `/Reports/GetCommentPreview?commentId=${encodeURIComponent(c.targetId)}&parentPostId=${encodeURIComponent(c.parentPostId || '')}`;
-                fetch(url)
-                    .then(r => r.json())
-                    .then(data => {
-                        if (data && data.found) {
-                            c.content.contentExists = true;
-                            c.content.text = data.text || '';
-                            c.content.imageUrls = data.imageUrls || [];
-                            c.content.parentPostText = data.parentPostText || '';
-                            c.content.parentPostImageUrl = data.parentPostImageUrl || '';
-                            if (data.parentPostId && !c.parentPostId) c.parentPostId = data.parentPostId;
-                            if (data.authorUid && !c.accountUid) {
-                                c.accountUid = data.authorUid;
-                                c.accountName = data.authorName || '';
-                                c.accountEmail = data.authorEmail || '';
-                                c.accountStatus = data.authorStatus || 'active';
-                            }
-                            if (currentCaseKey === c.caseKey) {
-                                renderCaseDetail(c);
-                                renderRightPanel(c);
-                            }
-                        }
-                    })
-                    .catch(() => {});
-            }
         }
 
         function renderCaseDetail(c) {
@@ -783,28 +768,7 @@ else
             const initials = (c.accountName || c.accountUid || '?').trim().slice(0, 2).toUpperCase();
 
             let contentHtml = '';
-            if (c.targetType === 'comment') {
-                if (c.content.contentExists) {
-                    contentHtml += `
-                        <div class="mb-2 small fw-semibold text-muted">Reported Comment</div>
-                        <div class="mc-comment-quote mb-2">
-                            ${c.content.text ? escapeHtml(c.content.text) : '<span class="text-muted fst-italic">(No text content)</span>'}
-                        </div>`;
-                    if (c.content.imageUrls && c.content.imageUrls.length > 0) {
-                        contentHtml += `<div class="mc-attachment-frame mb-2">${c.content.imageUrls.map(u => `<a href="${escapeHtml(u)}" target="_blank"><img src="${escapeHtml(u)}" alt="Comment attachment" /></a>`).join('')}</div>`;
-                    }
-                    if (c.content.parentPostText || c.content.parentPostImageUrl) {
-                        contentHtml += `
-                            <div class="mt-3 p-2 bg-white border rounded-3">
-                                <div class="small text-muted fw-semibold mb-1">Parent Post Context</div>
-                                ${c.content.parentPostText ? `<div class="small text-dark mb-2">${escapeHtml(c.content.parentPostText)}</div>` : ''}
-                                ${c.content.parentPostImageUrl ? `<a href="${escapeHtml(c.content.parentPostImageUrl)}" target="_blank"><img src="${escapeHtml(c.content.parentPostImageUrl)}" style="max-height:140px;border-radius:6px;" alt="Parent post" /></a>` : ''}
-                            </div>`;
-                    }
-                } else {
-                    contentHtml = `<div class="alert alert-light border small mb-0 text-muted">Comment preview unavailable (this comment may have already been deleted from Firestore or lacks a parent post reference).</div>`;
-                }
-            } else if (c.targetType === 'post') {
+            if (c.targetType === 'post') {
                 if (c.content.contentExists) {
                     contentHtml += `<div class="mb-2 small fw-semibold text-muted">Reported Post</div>`;
                     if (c.content.title) {
@@ -859,7 +823,7 @@ else
 
             const submissionsHtml = (c.reports || []).map(r => {
                 const sb = statusBadgeInfo(r.status);
-                const dateStr = r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 16).replace('T', ' ') : '';
+                const dateStr = formatCambodiaDateTime(r.createdAt);
                 return `
                     <div class="border rounded-3 p-2 mb-2 bg-white small">
                         <div class="d-flex justify-content-between align-items-center">
@@ -867,7 +831,7 @@ else
                                 <span class="badge rounded-pill ${sb.cls}">${sb.label}</span>
                                 <strong class="ms-1">${escapeHtml(r.reason)}</strong>
                             </div>
-                            <span class="text-muted">${dateStr} UTC</span>
+                            <span class="text-muted">${dateStr}</span>
                         </div>
                         ${r.description ? `<div class="text-muted mt-1">${escapeHtml(r.description)}</div>` : ''}
                         <div class="text-muted mt-1">Reporter: <code>${escapeHtml(r.reporterId)}</code></div>
@@ -930,13 +894,12 @@ else
             document.querySelectorAll('.js-primary-report-id').forEach(el => el.value = c.primaryReportId || '');
             document.querySelectorAll('.js-target-id').forEach(el => el.value = c.targetId || '');
             document.querySelectorAll('.js-target-type').forEach(el => el.value = c.targetType || '');
-            document.querySelectorAll('.js-parent-post-id').forEach(el => el.value = c.parentPostId || '');
             document.querySelectorAll('.js-account-uid').forEach(el => el.value = c.accountUid || '');
             document.querySelectorAll('.js-case-key').forEach(el => el.value = c.caseKey || '');
 
             const deleteContentForm = document.getElementById('deleteContentForm');
             if (deleteContentForm) {
-                deleteContentForm.style.display = (c.targetType === 'post' || c.targetType === 'comment') ? '' : 'none';
+                deleteContentForm.style.display = (c.targetType === 'post') ? '' : 'none';
             }
 
             const accountSection = document.getElementById('accountActionsSection');
@@ -949,7 +912,6 @@ else
                 }
             }
 
-            // Populate Report Categories (existing standard reasons + any custom reasons on this case)
             const policyList = document.getElementById('policyCategoryList');
             if (policyList) {
                 const countsByReason = {};
@@ -976,7 +938,6 @@ else
             }
         }
 
-        // Queue search filter
         const queueSearch = document.getElementById('queueSearchInput');
         if (queueSearch) {
             queueSearch.addEventListener('input', function () {
@@ -988,7 +949,6 @@ else
             });
         }
 
-        // History search filter
         const historySearch = document.getElementById('historySearchInput');
         if (historySearch) {
             historySearch.addEventListener('input', function () {
@@ -1000,7 +960,6 @@ else
             });
         }
 
-        // Initial render of selected case
         if (casesData.length > 0) {
             const initialKey = currentCaseKey || casesData[0].caseKey;
             selectCase(initialKey);

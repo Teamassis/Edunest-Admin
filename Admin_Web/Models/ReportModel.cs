@@ -12,7 +12,6 @@ namespace EduNestAdmin.Models
         public const int HistoryRetentionYears = 1;
 
         public const string TargetPost = "post";
-        public const string TargetComment = "comment";
         public const string TargetAccount = "account";
 
         public const string StatusPending = "pending";
@@ -28,7 +27,6 @@ namespace EduNestAdmin.Models
         public static readonly HashSet<string> AllowedTargetTypes = new(StringComparer.OrdinalIgnoreCase)
         {
             TargetPost,
-            TargetComment,
             TargetAccount
         };
 
@@ -81,7 +79,7 @@ namespace EduNestAdmin.Models
         [FirestoreProperty("targetId")]
         public string TargetId { get; set; } = string.Empty;
 
-        // "post", "comment", or "account"
+        // "post" or "account"
         [FirestoreProperty("targetType")]
         public string TargetType { get; set; } = string.Empty;
 
@@ -100,9 +98,6 @@ namespace EduNestAdmin.Models
 
         [FirestoreProperty("createdAt")]
         public Timestamp CreatedAt { get; set; }
-
-        [FirestoreProperty("parentPostId")]
-        public string? ParentPostId { get; set; }
 
         [FirestoreProperty("syncedToHistory")]
         public bool? SyncedToHistory { get; set; }
