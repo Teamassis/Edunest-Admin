@@ -1,110 +1,1138 @@
 ﻿@model EduNestAdmin.Models.DashboardViewModel
+@using System.Text.Json
 @{
     ViewData["Title"] = "Dashboard Overview";
+    var localSync = Model.LastSyncUtc.ToLocalTime();
+    var chatJson = JsonSerializer.Serialize(Model.ChatWeeklySeries);
 }
 
-<div class="page-header">
-    <h1 class="page-title">Dashboard Overview</h1>
-    <p class="page-subtitle">Real-time metrics, system stats, and analytics</p>
-</div>
+<style>
+    .exec-dashboard {
+        background: #f5f6fb;
+        padding: 4px 2px 24px;
+        color: #111827;
+        font-family: 'Inter', 'Noto Sans Khmer', system-ui, -apple-system, sans-serif;
+    }
 
-<!-- ============ STAT CARDS ============ -->
-<section class="stat-grid">
+    /* Top Header */
+    .exec-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+    }
 
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">Active Users</span>
-            <span class="stat-icon stat-icon--indigo">👥</span>
+    .exec-title-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .exec-title {
+        font-size: 1.45rem;
+        font-weight: 700;
+        color: #111827;
+        margin: 0;
+        letter-spacing: -0.02em;
+    }
+
+    .exec-pill {
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+    }
+
+    .exec-pill--brand {
+        background: #eef2ff;
+        border-color: #c7d2fe;
+        color: #4f46e5;
+    }
+
+    .exec-subtitle {
+        margin: 4px 0 0;
+        font-size: 0.78rem;
+        color: #64748b;
+    }
+
+    .exec-search-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 7px 12px;
+        min-width: 280px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    .exec-search-badge {
+        background: #f1f5f9;
+        color: #64748b;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 6px;
+    }
+
+    .exec-search-input {
+        border: none;
+        outline: none;
+        width: 100%;
+        font-size: 0.8rem;
+        color: #1e293b;
+        background: transparent;
+    }
+
+    /* 6 Top KPI Stat Cards */
+    .exec-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+
+    .exec-kpi-card {
+        background: #ffffff;
+        border: 1px solid #e6e8f0;
+        border-radius: 14px;
+        padding: 14px 16px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+        transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+
+    .exec-kpi-card--danger {
+        border-color: #fecdd3;
+        background: linear-gradient(180deg, #ffffff 0%, #fffafb 100%);
+    }
+
+    .exec-kpi-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+    }
+
+    .exec-kpi-label {
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        text-transform: uppercase;
+    }
+
+    .exec-kpi-icon {
+        font-size: 0.85rem;
+        color: #475569;
+    }
+
+    .exec-kpi-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #e11d48;
+        display: inline-block;
+    }
+
+    .exec-kpi-value {
+        font-size: 1.4rem;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.2;
+        margin-bottom: 6px;
+    }
+
+    .exec-kpi-value--red { color: #e11d48; }
+    .exec-kpi-value--green { color: #059669; }
+
+    .exec-kpi-foot {
+        font-size: 0.72rem;
+        color: #64748b;
+    }
+
+    .exec-kpi-foot--green { color: #059669; font-weight: 500; }
+    .exec-kpi-foot--red { color: #e11d48; font-weight: 500; }
+
+    /* Main 2-Column Layout */
+    .exec-main-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2.1fr) minmax(310px, 1fr);
+        gap: 16px;
+        align-items: start;
+    }
+
+    .exec-col {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .exec-two-col {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    /* Panels */
+    .exec-panel {
+        background: #ffffff;
+        border: 1px solid #e6e8f0;
+        border-radius: 16px;
+        padding: 16px 18px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.025);
+        transition: box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+    }
+
+    .exec-panel.is-highlighted {
+        border-color: #6366f1;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+    }
+
+    .exec-panel.is-dimmed {
+        opacity: 0.45;
+    }
+
+    .exec-panel-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+
+    .exec-panel-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .exec-icon-box {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+    }
+
+    .exec-icon-box--rose { background: #fff1f2; color: #e11d48; }
+    .exec-icon-box--slate { background: #f1f5f9; color: #334155; }
+    .exec-icon-box--indigo { background: #eef2ff; color: #4f46e5; }
+
+    .exec-panel-title {
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0;
+    }
+
+    .exec-panel-sub {
+        font-size: 0.72rem;
+        color: #64748b;
+        margin: 2px 0 0;
+    }
+
+    .exec-badge {
+        font-size: 0.7rem;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #475569;
+        white-space: nowrap;
+    }
+
+    .exec-badge--indigo {
+        background: #eef2ff;
+        border-color: #c7d2fe;
+        color: #4f46e5;
+    }
+
+    /* Chips */
+    .exec-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 12px;
+    }
+
+    .exec-chip {
+        font-size: 0.71rem;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+    }
+
+    .exec-chip--rose { background: #fff1f2; border-color: #fecdd3; color: #e11d48; }
+    .exec-chip--amber { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .exec-chip--emerald { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+
+    /* Sub Preview Card inside Report & Support */
+    .exec-subcard {
+        border: 1px solid #fecdd3;
+        background: #fffafb;
+        border-radius: 12px;
+        padding: 12px 14px;
+    }
+
+    .exec-subcard--neutral {
+        border-color: #e2e8f0;
+        background: #ffffff;
+    }
+
+    .exec-subcard-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+    }
+
+    .exec-subcard-tags {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 0.75rem;
+        color: #1e293b;
+        font-weight: 600;
+    }
+
+    .exec-mini-pill {
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: #f1f5f9;
+        color: #475569;
+    }
+
+    .exec-mini-pill--rose {
+        background: #ffe4e6;
+        color: #e11d48;
+    }
+
+    .exec-subcard-meta {
+        font-size: 0.72rem;
+        color: #64748b;
+    }
+
+    /* Chat Management */
+    .exec-chat-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+
+    .exec-chat-box {
+        border: 1px solid #e6e8f0;
+        border-radius: 12px;
+        padding: 10px 14px;
+        background: #fcfcfd;
+    }
+
+    .exec-chat-box-label {
+        font-size: 0.67rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+    }
+
+    .exec-chat-box-val {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .exec-chat-box-sub {
+        font-size: 0.7rem;
+        color: #64748b;
+        margin-top: 2px;
+    }
+
+    .exec-chart-wrap {
+        border: 1px solid #edf0f7;
+        border-radius: 14px;
+        padding: 12px 14px 10px;
+        background: #ffffff;
+    }
+
+    .exec-chart-legend {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+        font-size: 0.73rem;
+        color: #475569;
+    }
+
+    .exec-legend-items {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .exec-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+        margin-right: 5px;
+    }
+
+    .exec-chart-canvas {
+        position: relative;
+        height: 145px;
+        padding-left: 28px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 8px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .exec-y-axis {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        font-size: 0.68rem;
+        color: #94a3b8;
+        padding-bottom: 4px;
+    }
+
+    .exec-gridline {
+        position: absolute;
+        left: 28px;
+        right: 0;
+        border-top: 1px dashed #eef2f7;
+        pointer-events: none;
+    }
+
+    .exec-trend-svg {
+        position: absolute;
+        left: 28px;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: calc(100% - 28px);
+        height: 100%;
+        pointer-events: none;
+    }
+
+    .exec-day-col {
+        flex: 1;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        cursor: pointer;
+        position: relative;
+        z-index: 2;
+        padding-bottom: 2px;
+    }
+
+    .exec-day-bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        height: 118px;
+    }
+
+    .exec-bar {
+        width: 14px;
+        border-radius: 4px 4px 0 0;
+        transition: height 0.25s ease, opacity 0.15s ease;
+    }
+
+    .exec-bar--private { background: #6366f1; }
+    .exec-bar--group { background: #0ea5e9; }
+
+    .exec-day-labels {
+        display: flex;
+        justify-content: space-between;
+        padding-left: 28px;
+        margin-top: 6px;
+    }
+
+    .exec-day-btn {
+        flex: 1;
+        text-align: center;
+        font-size: 0.72rem;
+        color: #64748b;
+        background: none;
+        border: none;
+        cursor: pointer;
+        padding: 2px 0;
+        font-weight: 500;
+    }
+
+    .exec-day-btn.is-active {
+        color: #0f172a;
+        font-weight: 700;
+    }
+
+    .exec-chart-foot {
+        margin-top: 10px;
+        background: #f8fafc;
+        border-radius: 8px;
+        padding: 7px 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.73rem;
+        color: #475569;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    /* Right Column: Library Insights */
+    .exec-mini-stats-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .exec-mini-box {
+        border: 1px solid #e6e8f0;
+        background: #f8fafc;
+        border-radius: 10px;
+        padding: 8px 10px;
+        text-align: center;
+    }
+
+    .exec-mini-box-val {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .exec-mini-box-lbl {
+        font-size: 0.68rem;
+        color: #64748b;
+    }
+
+    .exec-dept-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .exec-dept-row-top {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.75rem;
+        margin-bottom: 4px;
+        color: #1e293b;
+        font-weight: 600;
+    }
+
+    .exec-dept-count {
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .exec-progress-track {
+        height: 6px;
+        background: #eef2f7;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+
+    .exec-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #4f46e5, #6366f1);
+    }
+
+    /* Right Column: To-Do Usage & Compliance */
+    .exec-privacy-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 9px 11px;
+        font-size: 0.71rem;
+        color: #475569;
+        line-height: 1.45;
+        margin-bottom: 12px;
+    }
+
+    .exec-todo-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .exec-todo-box {
+        border: 1px solid #e6e8f0;
+        border-radius: 10px;
+        padding: 9px 11px;
+        background: #ffffff;
+    }
+
+    .exec-todo-lbl {
+        font-size: 0.63rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        margin-bottom: 3px;
+    }
+
+    .exec-todo-val {
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .exec-todo-val--red { color: #e11d48; }
+
+    .exec-todo-sub {
+        font-size: 0.7rem;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .exec-mini-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.71rem;
+    }
+
+    .exec-mini-table th {
+        text-align: left;
+        font-size: 0.64rem;
+        font-weight: 700;
+        color: #64748b;
+        padding: 6px 4px;
+        border-bottom: 1px solid #e2e8f0;
+        text-transform: uppercase;
+    }
+
+    .exec-mini-table td {
+        padding: 6px 4px;
+        border-bottom: 1px solid #f1f5f9;
+        color: #334155;
+    }
+
+    .exec-panel-link {
+        text-decoration: none;
+        color: inherit;
+        display: block;
+    }
+
+    /* Responsive */
+    @@media (max-width: 1280px) {
+        .exec-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .exec-main-grid { grid-template-columns: 1fr; }
+    }
+
+    @@media (max-width: 768px) {
+        .exec-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .exec-two-col { grid-template-columns: 1fr; }
+        .exec-chat-stats { grid-template-columns: 1fr; }
+        .exec-search-box { width: 100%; min-width: 0; }
+    }
+</style>
+
+<div class="exec-dashboard">
+
+    <!-- ============ HEADER BAR ============ -->
+    <div class="exec-topbar">
+        <div>
+            <div class="exec-title-row">
+                <h1 class="exec-title">Dashboard Overview</h1>
+                <span class="exec-pill">View-Only Mode</span>
+                <span class="exec-pill exec-pill--brand">ថ្នាក់គ្រប់គ្រង • BBU Core</span>
+            </div>
+            <p class="exec-subtitle">
+                Last sync: @localSync.ToString("MMM dd, yyyy, HH:mm") • Executive read-only monitoring snapshot
+            </p>
         </div>
-        <div class="stat-value">@Model.ActiveUsers / @Model.TotalUsers</div>
-        <div class="stat-foot stat-foot--positive">↗ +@Model.ActiveUsersGrowthPercent% this month</div>
+
+        <div class="exec-search-box">
+            <span class="exec-search-badge">a</span>
+            <input type="text"
+                   id="dashboardHighlightInput"
+                   class="exec-search-input"
+                   placeholder="Highlight sections (FOSAT, spam, FAQ, F..." />
+        </div>
     </div>
 
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">Library Files</span>
-            <span class="stat-icon stat-icon--purple">📊</span>
-        </div>
-        <div class="stat-value">@Model.TotalLibraryItems PDFs</div>
-        <div class="stat-foot">@Model.DepartmentsTracked Departments Tracked</div>
-    </div>
-
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">Open Tickets</span>
-            <span class="stat-icon stat-icon--amber">💬</span>
-        </div>
-        <div class="stat-value">@Model.TotalReports Reports</div>
-        <div class="stat-foot stat-foot--warning">Requires Attention</div>
-    </div>
-
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">System Status</span>
-            <span class="stat-icon stat-icon--green">🛡️</span>
-        </div>
-        <div class="stat-value stat-value--green">@Model.SystemUptimePercent%</div>
-        <div class="stat-foot stat-foot--positive">All Clusters Online</div>
-    </div>
-</section>
-
-<!-- ============ LOWER PANELS ============ -->
-<section class="panel-grid">
-
-    <div class="panel">
-        <div class="panel-header">
-            <h2>Department Repository Activity</h2>
-            <a asp-controller="Library" asp-action="Index" class="panel-link">View All Library →</a>
+    <!-- ============ 6 STAT CARDS ============ -->
+    <section class="exec-kpi-grid">
+        <div class="exec-kpi-card" data-search="active users សកម្ម">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Active Users</span>
+                <span class="exec-kpi-icon">👥</span>
+            </div>
+            <div class="exec-kpi-value">@Model.ActiveUsers / @Model.TotalUsers</div>
+            <div class="exec-kpi-foot exec-kpi-foot--green">↗ +@Model.ActiveUsersGrowthPercent% this month • សកម្មច្រើនគ្រាល</div>
         </div>
 
-        <div class="activity-list">
-            @foreach (var dept in Model.DepartmentActivity)
-            {
-                <div class="activity-row">
-                    <div class="activity-row-top">
-                        <span class="activity-name">
-                            @dept.Name @(!string.IsNullOrWhiteSpace(dept.Code) ? $"({dept.Code})" : "")
-                        </span>
-                        <span class="activity-count">@dept.DocumentCount Documents</span>
+        <div class="exec-kpi-card" data-search="library files pdf faculties">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Library Files</span>
+                <span class="exec-kpi-icon">📄</span>
+            </div>
+            <div class="exec-kpi-value">@Model.TotalLibraryItems PDFs</div>
+            <div class="exec-kpi-foot">@Model.DepartmentsTracked Faculties Tracked</div>
+        </div>
+
+        <div class="exec-kpi-card exec-kpi-card--danger" data-search="open reports moderation queue">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Open Reports</span>
+                <span class="exec-kpi-dot"></span>
+            </div>
+            <div class="exec-kpi-value exec-kpi-value--red">@Model.TotalReports Active</div>
+            <div class="exec-kpi-foot exec-kpi-foot--red">@Model.ActiveReportsInQueue Active in Queue</div>
+        </div>
+
+        <div class="exec-kpi-card" data-search="to-do adoption accounts">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">To-Do Adoption</span>
+                <span class="exec-kpi-icon">◔</span>
+            </div>
+            <div class="exec-kpi-value">@Model.TodoAdoptionPercent%</div>
+            <div class="exec-kpi-foot">@Model.TodoActiveUsers / @Model.TotalUsers accounts</div>
+        </div>
+
+        <div class="exec-kpi-card exec-kpi-card--danger" data-search="respect rate compliance">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Respect Rate</span>
+                <span class="exec-kpi-icon">ⓘ</span>
+            </div>
+            <div class="exec-kpi-value exec-kpi-value--red">@Model.ScheduleRespectRatePercent%</div>
+            <div class="exec-kpi-foot">@Model.ScheduleCompliantUsersCount compliant • @Model.AtRiskUsersCount at-risk</div>
+        </div>
+
+        <div class="exec-kpi-card" data-search="system status clusters online">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">System Status</span>
+                <span class="exec-kpi-icon">🛡️</span>
+            </div>
+            <div class="exec-kpi-value exec-kpi-value--green">@Model.SystemUptimePercent%</div>
+            <div class="exec-kpi-foot exec-kpi-foot--green">All Clusters Online</div>
+        </div>
+    </section>
+
+    <!-- ============ MAIN 2-COLUMN DASHBOARD ============ -->
+    <div class="exec-main-grid">
+
+        <!-- LEFT COLUMN -->
+        <div class="exec-col">
+            <div class="exec-two-col">
+
+                <!-- Report from User -->
+                <div class="exec-panel" data-search="report from user moderation spam post target">
+                    <div class="exec-panel-head">
+                        <div class="exec-panel-title-wrap">
+                            <span class="exec-icon-box exec-icon-box--rose">⚑</span>
+                            <div>
+                                <h2 class="exec-panel-title">Report from User</h2>
+                                <p class="exec-panel-sub">របាយការណ៍ពីអ្នកប្រើប្រាស់ • Moderation Summary (Read-Only)</p>
+                            </div>
+                        </div>
+                        <span class="exec-badge">Threshold: @Model.ReportThreshold</span>
                     </div>
-                    <div class="progress-track">
-                        <div class="progress-fill" style="width:@dept.ProgressPercent%"></div>
+
+                    <div class="exec-chips">
+                        <span class="exec-chip exec-chip--rose">@Model.ActiveReportsInQueue Active in Queue</span>
+                        <span class="exec-chip">@Model.ReportCasesCount Cases</span>
+                        <span class="exec-chip exec-chip--amber">@Model.FrequentAccountsCount Frequent Accounts</span>
+                    </div>
+
+                    @if (Model.LatestReportCase != null)
+                    {
+                        var r = Model.LatestReportCase;
+                        <a asp-controller="Reports" asp-action="Index" class="exec-panel-link">
+                            <div class="exec-subcard">
+                                <div class="exec-subcard-top">
+                                    <div class="exec-subcard-tags">
+                                        <span class="exec-mini-pill exec-mini-pill--rose">@r.Status</span>
+                                        <span class="exec-mini-pill">@r.TargetType</span>
+                                        <span>Target: @r.TargetId</span>
+                                        <span class="exec-mini-pill">@r.PrimaryReason</span>
+                                    </div>
+                                    <span class="exec-kpi-foot--red" style="font-size:0.72rem;">
+                                        @r.TotalReportsForTarget reports (@r.ActiveReportsForTarget/@Model.ReportThreshold active)
+                                    </span>
+                                </div>
+                                <div class="exec-subcard-meta">
+                                    Masked UID @r.MaskedUid • Status: @r.AccountStatus • Attachment preview masked for privacy.
+                                </div>
+                            </div>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="exec-subcard exec-subcard--neutral">
+                            <div class="exec-subcard-meta">No active user reports in queue.</div>
+                        </div>
+                    }
+                </div>
+
+                <!-- User Support -->
+                <div class="exec-panel" data-search="user support ticket faq technical open resolved">
+                    <div class="exec-panel-head">
+                        <div class="exec-panel-title-wrap">
+                            <span class="exec-icon-box exec-icon-box--slate">🎫</span>
+                            <div>
+                                <h2 class="exec-panel-title">User Support</h2>
+                                <p class="exec-panel-sub">បណ្តាញជំនួយ • Ticket Snapshot</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="exec-chips">
+                        <span class="exec-chip">Total: @Model.SupportTotalTickets</span>
+                        <span class="exec-chip exec-chip--rose">Open: @Model.SupportOpenTickets</span>
+                        <span class="exec-chip exec-chip--emerald">Resolved: @Model.SupportResolvedTickets</span>
+                    </div>
+
+                    @if (Model.LatestSupportTicket != null)
+                    {
+                        var t = Model.LatestSupportTicket;
+                        <a asp-controller="Support" asp-action="Details" asp-route-id="@t.TicketId" class="exec-panel-link">
+                            <div class="exec-subcard exec-subcard--neutral">
+                                <div class="exec-subcard-top">
+                                    <span style="font-size:0.82rem; font-weight:700; color:#0f172a;">@t.Subject</span>
+                                    <span class="exec-mini-pill exec-mini-pill--rose">@t.Status</span>
+                                </div>
+                                <div class="exec-subcard-meta">
+                                    @t.UserName • @t.Category • @t.SummaryNote
+                                </div>
+                            </div>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="exec-subcard exec-subcard--neutral">
+                            <div class="exec-subcard-meta">No support tickets found.</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Chat Management -->
+            <div class="exec-panel" data-search="chat management private group messages mon tue wed thu fri sat sun">
+                <div class="exec-panel-head">
+                    <div class="exec-panel-title-wrap">
+                        <span class="exec-icon-box exec-icon-box--slate">💬</span>
+                        <div>
+                            <h2 class="exec-panel-title">Chat Management</h2>
+                            <p class="exec-panel-sub">ការគ្រប់គ្រងសារ • Private vs Group Insights (Mon–Sun)</p>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <span class="exec-badge">@Model.ChatActiveRooms Active Rooms</span>
+                        <span class="exec-badge exec-badge--indigo">Read-Only</span>
                     </div>
                 </div>
-            }
 
-            @if (!Model.DepartmentActivity.Any())
-            {
-                <p class="empty-state">No library activity yet — create a subject to get started.</p>
-            }
+                <div class="exec-chat-stats">
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Private Chat</div>
+                        <div class="exec-chat-box-val">@Model.ChatPrivateUsers users</div>
+                        <div class="exec-chat-box-sub">@Model.ChatPrivateMessages7d msgs (7d) • 1:1 DM</div>
+                    </div>
+
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Group Chat</div>
+                        <div class="exec-chat-box-val">@Model.ChatGroupUsers users</div>
+                        <div class="exec-chat-box-sub">@Model.ChatGroupMessages7d msgs (7d) • @Model.ChatActiveRooms rooms</div>
+                    </div>
+
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Weekly Total</div>
+                        <div class="exec-chat-box-val">@Model.ChatWeeklyTotalMessages msgs</div>
+                        <div class="exec-chat-box-sub">Peak: @Model.ChatPeakDayLabel (@Model.ChatPeakDayMessages msgs)</div>
+                    </div>
+                </div>
+
+                <div class="exec-chart-wrap">
+                    <div class="exec-chart-legend">
+                        <div class="exec-legend-items">
+                            <span><i class="exec-dot" style="background:#6366f1;"></i>Private (msgs)</span>
+                            <span><i class="exec-dot" style="background:#0ea5e9;"></i>Group (msgs)</span>
+                        </div>
+                        <span class="exec-chip exec-chip--amber">Peak: Wed/Thu • ថ្ងៃពុធ-ព្រហស្បតិ៍</span>
+                    </div>
+
+                    <div class="exec-chart-canvas" id="chatBarChart">
+                        <div class="exec-y-axis">
+                            <span id="yMaxLabel">30</span>
+                            <span id="yMidLabel">15</span>
+                            <span>0</span>
+                        </div>
+                        <div class="exec-gridline" style="top: 10px;"></div>
+                        <div class="exec-gridline" style="top: 55%;"></div>
+                        <svg class="exec-trend-svg" id="chatTrendSvg" viewBox="0 0 700 145" preserveAspectRatio="none">
+                            <polyline id="chatTrendLine"
+                                      fill="none"
+                                      stroke="#334155"
+                                      stroke-width="2"
+                                      stroke-dasharray="5,5"
+                                      points="" />
+                        </svg>
+                    </div>
+
+                    <div class="exec-day-labels" id="chatDayLabels"></div>
+
+                    <div class="exec-chart-foot">
+                        <strong id="selectedDayTitle">Tue (អង្គារ) • Read-Only</strong>
+                        <span id="selectedDayStats">Private: 12 msgs • Group: 6 msgs (18 total)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT COLUMN -->
+        <div class="exec-col">
+
+            <!-- Library Insights -->
+            <div class="exec-panel" data-search="library insights faculties pdf fosat foba foahal folass foeaa foeaas">
+                <div class="exec-panel-head">
+                    <div class="exec-panel-title-wrap">
+                        <span class="exec-icon-box exec-icon-box--indigo">📚</span>
+                        <div>
+                            <h2 class="exec-panel-title">Library Insights</h2>
+                            <p class="exec-panel-sub">Department Repository Activity</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="exec-mini-stats-3">
+                    <div class="exec-mini-box">
+                        <div class="exec-mini-box-val">@Model.DepartmentsTracked</div>
+                        <div class="exec-mini-box-lbl">Faculties</div>
+                    </div>
+                    <div class="exec-mini-box">
+                        <div class="exec-mini-box-val">@Model.TotalLibraryItems</div>
+                        <div class="exec-mini-box-lbl">Total PDFs</div>
+                    </div>
+                    <div class="exec-mini-box">
+                        <div class="exec-mini-box-val">@Model.ActiveDepartmentsCount</div>
+                        <div class="exec-mini-box-lbl">Active</div>
+                    </div>
+                </div>
+
+                <div class="exec-dept-list">
+                    @foreach (var dept in Model.DepartmentActivity)
+                    {
+                        <div data-search="@dept.Name @dept.Code">
+                            <div class="exec-dept-row-top">
+                                <span>@(!string.IsNullOrWhiteSpace(dept.Code) ? $"{dept.Code} • " : "")@dept.Name</span>
+                                <span class="exec-dept-count">@dept.DocumentCount Docs (@dept.SharePercent%)</span>
+                            </div>
+                            <div class="exec-progress-track">
+                                <div class="exec-progress-fill" style="width:@dept.ProgressPercent%"></div>
+                            </div>
+                        </div>
+                    }
+
+                    @if (!Model.DepartmentActivity.Any())
+                    {
+                        <p class="exec-subcard-meta">No library activity yet.</p>
+                    }
+                </div>
+            </div>
+
+            <!-- To-Do Usage & Compliance -->
+            <div class="exec-panel" data-search="todo usage compliance streak respect rate schedule adherence">
+                <div class="exec-panel-head" style="margin-bottom:8px;">
+                    <div>
+                        <h2 class="exec-panel-title">To-Do Usage &amp; Compliance</h2>
+                        <p class="exec-panel-sub">ការអនុវត្តការងារ/ទម្លាប់ • Schedule Adherence</p>
+                    </div>
+                </div>
+
+                <div style="margin-bottom:10px;">
+                    <span class="exec-badge">Privacy Protected</span>
+                </div>
+
+                <div class="exec-privacy-box">
+                    <strong>Privacy Policy:</strong> Task titles, notes, and private content are hidden. Counts &amp; compliance only.
+                </div>
+
+                <div class="exec-todo-grid">
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Accounts Using To-Do</div>
+                        <div class="exec-todo-val">
+                            @Model.TodoActiveUsers / @Model.TotalUsers
+                            <span class="exec-todo-sub">(@Model.TodoAdoptionPercent%)</span>
+                        </div>
+                    </div>
+
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Regular &amp; Streaks</div>
+                        <div class="exec-todo-val">
+                            @Model.RegularUsersCount
+                            <span class="exec-todo-sub">• @Model.OccasionalUsersCount occasional</span>
+                        </div>
+                    </div>
+
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Schedule Respect Rate</div>
+                        <div class="exec-todo-val exec-todo-val--red">
+                            @Model.ScheduleRespectRatePercent%
+                            <span class="exec-todo-sub">(@Model.ScheduleCompliantUsersCount ok / @Model.AtRiskUsersCount risk)</span>
+                        </div>
+                    </div>
+
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Task Volume (Counts)</div>
+                        <div class="exec-todo-val">
+                            @Model.TotalTodoTasksCount
+                            <span class="exec-todo-sub">@Model.CompletedTodoTasksCount done</span>
+                        </div>
+                    </div>
+                </div>
+
+                <table class="exec-mini-table">
+                    <thead>
+                        <tr>
+                            <th>Account</th>
+                            <th>Streak</th>
+                            <th>Respect</th>
+                            <th>@Model.CompletedTodoTasksCount done</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var u in Model.TodoUserRows)
+                        {
+                            <tr>
+                                <td>@u.MaskedName</td>
+                                <td>@u.StreakDays d</td>
+                                <td>@(u.RespectPercent.HasValue ? $"{u.RespectPercent}%" : "—")</td>
+                                <td>@u.DoneCount done</td>
+                            </tr>
+                        }
+                        @if (!Model.TodoUserRows.Any())
+                        {
+                            <tr>
+                                <td colspan="4" style="color:#94a3b8;">No To-Do telemetry records yet.</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
         </div>
     </div>
+</div>
 
-    <div class="panel">
-        <div class="panel-header">
-            <h2>Quick Administrative Actions</h2>
-        </div>
+<script>
+    (function () {
+        // ១. មុខងារស្វែងរក/Highlight Sections ខាងលើ
+        const searchInput = document.getElementById('dashboardHighlightInput');
+        const panels = document.querySelectorAll('.exec-panel');
 
-        <div class="quick-actions">
-            <a asp-controller="Account" asp-action="Login" class="quick-action">
-                <span class="quick-action-icon quick-action-icon--indigo">👤</span>
-                <span>Add New User</span>
-                <span class="quick-action-arrow">›</span>
-            </a>
+        if (searchInput) {
+            searchInput.addEventListener('input', function () {
+                const q = this.value.trim().toLowerCase();
+                panels.forEach(panel => {
+                    panel.classList.remove('is-highlighted', 'is-dimmed');
+                    if (!q) return;
 
-            <a asp-controller="Library" asp-action="CreateLesson" class="quick-action">
-                <span class="quick-action-icon quick-action-icon--blue">⬆️</span>
-                <span>Upload Library PDF</span>
-                <span class="quick-action-arrow">›</span>
-            </a>
+                    const text = (panel.innerText + ' ' + (panel.dataset.search || '')).toLowerCase();
+                    if (text.includes(q)) {
+                        panel.classList.add('is-highlighted');
+                    } else {
+                        panel.classList.add('is-dimmed');
+                    }
+                });
+            });
+        }
 
-            <a asp-controller="Library" asp-action="Create" class="quick-action">
-                <span class="quick-action-icon quick-action-icon--purple">🏷️</span>
-                <span>Create Department</span>
-                <span class="quick-action-arrow">›</span>
-            </a>
-        </div>
+        // ២. ក្រាហ្វិក Chat Management (Mon-Sun) + Dashed Trendline
+        const series = @Html.Raw(chatJson);
+        const chartEl = document.getElementById('chatBarChart');
+        const labelsEl = document.getElementById('chatDayLabels');
+        const trendLine = document.getElementById('chatTrendLine');
+        const selectedTitle = document.getElementById('selectedDayTitle');
+        const selectedStats = document.getElementById('selectedDayStats');
+        const yMaxLabel = document.getElementById('yMaxLabel');
+        const yMidLabel = document.getElementById('yMidLabel');
 
-        <p class="panel-footnote">EduNet Core Engine v4.2 Stable</p>
-    </div>
-</section>
+        if (!series || !series.length || !chartEl) return;
+
+        const maxVal = Math.max(
+            30,
+            ...series.map(d => Math.max(d.PrivateMsgs, d.GroupMsgs, d.PrivateMsgs + d.GroupMsgs))
+        );
+        const roundedMax = Math.ceil(maxVal / 10) * 10;
+        yMaxLabel.textContent = roundedMax;
+        yMidLabel.textContent = Math.round(roundedMax / 2);
+
+        const barAreaHeight = 118;
+        const points = [];
+        let activeIdx = series.length > 1 ? 1 : 0; // Default: Tue (អង្គារ)
+
+        function selectDay(idx) {
+            activeIdx = idx;
+            const d = series[idx];
+            const total = d.PrivateMsgs + d.GroupMsgs;
+            selectedTitle.textContent = `${d.DayShort} (${d.DayKhmer}) • Read-Only`;
+            selectedStats.textContent = `Private: ${d.PrivateMsgs} msgs • Group: ${d.GroupMsgs} msgs (${total} total)`;
+
+            document.querySelectorAll('.exec-day-btn').forEach((btn, i) => {
+                btn.classList.toggle('is-active', i === idx);
+            });
+        }
+
+        series.forEach((d, idx) => {
+            const pHeight = Math.max(4, Math.round((d.PrivateMsgs / roundedMax) * barAreaHeight));
+            const gHeight = Math.max(4, Math.round((d.GroupMsgs / roundedMax) * barAreaHeight));
+
+            const col = document.createElement('div');
+            col.className = 'exec-day-col';
+            col.innerHTML = `
+                <div class="exec-day-bars">
+                    <div class="exec-bar exec-bar--private" style="height:${pHeight}px" title="Private: ${d.PrivateMsgs}"></div>
+                    <div class="exec-bar exec-bar--group" style="height:${gHeight}px" title="Group: ${d.GroupMsgs}"></div>
+                </div>
+            `;
+            col.addEventListener('click', () => selectDay(idx));
+            chartEl.appendChild(col);
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'exec-day-btn';
+            btn.textContent = d.DayShort;
+            btn.addEventListener('click', () => selectDay(idx));
+            labelsEl.appendChild(btn);
+
+            const total = d.PrivateMsgs + d.GroupMsgs;
+            const x = ((idx + 0.5) / series.length) * 700;
+            const y = 140 - Math.round((total / roundedMax) * 125);
+            points.push(`${x.toFixed(1)},${Math.max(8, y)}`);
+        });
+
+        trendLine.setAttribute('points', points.join(' '));
+        selectDay(activeIdx);
+    })();
+</script>
