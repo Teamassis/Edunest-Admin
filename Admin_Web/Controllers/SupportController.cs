@@ -1,131 +1,116 @@
-using System.Security.Claims;
 using EduNestAdmin.Models;
 using EduNestAdmin.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace EduNestAdmin.Controllers
 {
     [Authorize(Roles = "admin,super_admin")]
     public class SupportController : Controller
     {
-        private readonly FirebaseService _firebase;
-        private readonly AdminAuthService _adminAuth;
+        private readonly SupportService _support;
 
-        public SupportController(FirebaseService firebase, AdminAuthService adminAuth)
+        public SupportController(SupportService support)
         {
-            _firebase = firebase;
-            _adminAuth = adminAuth;
+            _support = support;
         }
 
-        [HttpGet]
-        public async Task<IActionResult> Index(string? status = null, string? priority = null, string? search = null)
+        public async Task<IActionResult> Index(
+            string? status,
+            string? category,
+            string? priority,
+            string? search)
         {
-            var allTickets = await _firebase.GetSupportTicketsAsync();
-
-            var filtered = allTickets.AsEnumerable();
-            if (!string.IsNullOrWhiteSpace(status))
-                filtered = filtered.Where(t => string.Equals(t.Status, status, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(priority))
-                filtered = filtered.Where(t => string.Equals(t.Priority, priority, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var q = search.Trim().ToLowerInvariant();
-                filtered = filtered.Where(t =>
-                    t.Subject.ToLowerInvariant().Contains(q) ||
-                    t.StudentName.ToLowerInvariant().Contains(q) ||
-                    t.StudentEmail.ToLowerInvariant().Contains(q) ||
-                    t.Category.ToLowerInvariant().Contains(q) ||
-                    t.Id.ToLowerInvariant().Contains(q));
-            }
-
-            var vm = new SupportIndexViewModel
-            {
-                Tickets = filtered.ToList(),
-                StatusFilter = status ?? "",
-                PriorityFilter = priority ?? "",
-                Search = search ?? "",
-                OpenCount = allTickets.Count(t => t.Status == "open"),
-                InProgressCount = allTickets.Count(t => t.Status == "in_progress"),
-                ResolvedCount = allTickets.Count(t => t.Status is "resolved" or "closed"),
-                UrgentCount = allTickets.Count(t => t.Priority == "urgent" && t.Status is "open" or "in_progress")
-            };
-
-            return View(vm);
+            var model = await _support.GetDashboardAsync(status, category, priority, search);
+            ViewBag.Status = status;
+            ViewBag.Category = category;
+            ViewBag.Priority = priority;
+            ViewBag.Search = search;
+            return View(model);
         }
 
-        [HttpGet]
         public async Task<IActionResult> Details(string id)
         {
-            if (string.IsNullOrWhiteSpace(id)) return NotFound();
-
-            var ticket = await _firebase.GetSupportTicketAsync(id);
-            if (ticket == null) return NotFound();
-
-            return View(ticket);
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Reply(string id, string replyBody, string? newStatus)
-        {
-            if (string.IsNullOrWhiteSpace(id)) return NotFound();
-            if (string.IsNullOrWhiteSpace(replyBody))
-            {
-                TempData["Error"] = "Reply message cannot be empty.";
-                return RedirectToAction(nameof(Details), new { id });
-            }
-
-            var actorUid = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-            var actorName = User.FindFirstValue(ClaimTypes.Name) ?? "EduNest Admin";
-
             try
             {
-                await _firebase.ReplySupportTicketAsync(id, actorUid, actorName, replyBody, newStatus);
-                await _adminAuth.WriteAuditLogAsync(
-                    actorUid, actorName,
-                    action: "SUPPORT_TICKET_REPLIED",
-                    targetType: "supportTicket",
-                    targetId: id,
-                    targetLabel: $"Ticket {id}",
-                    details: $"Sent admin reply" + (!string.IsNullOrWhiteSpace(newStatus) ? $" and set status to '{newStatus}'." : "."));
-
-                TempData["Success"] = "Reply saved and notification sent to the student.";
+                var result = await _support.GetTicketAsync(id);
+                var model = new SupportDashboardViewModel
+                {
+                    SelectedTicket = result.Ticket,
+                    Messages = result.Messages,
+                    InternalNotes = await _support.GetInternalNotesAsync(id)
+                };
+                return View(model);
             }
             catch (KeyNotFoundException)
             {
                 return NotFound();
             }
-
-            return RedirectToAction(nameof(Details), new { id });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateMeta(string id, string? status, string? priority)
+        public async Task<IActionResult> Reply(
+            string ticketId,
+            string message,
+            string? status,
+            string? priority,
+            string? assignedAdminId,
+            string? assignedAdminName)
         {
-            if (string.IsNullOrWhiteSpace(id)) return NotFound();
+            if (string.IsNullOrWhiteSpace(ticketId) || string.IsNullOrWhiteSpace(message))
+            {
+                return RedirectToAction(nameof(Details), new { id = ticketId });
+            }
 
-            var allowedStatuses = new[] { "open", "in_progress", "resolved", "closed" };
-            var allowedPriorities = new[] { "low", "normal", "high", "urgent" };
-
-            status = !string.IsNullOrWhiteSpace(status) && allowedStatuses.Contains(status.ToLowerInvariant()) ? status.ToLowerInvariant() : null;
-            priority = !string.IsNullOrWhiteSpace(priority) && allowedPriorities.Contains(priority.ToLowerInvariant()) ? priority.ToLowerInvariant() : null;
-
-            var actorName = User.FindFirstValue(ClaimTypes.Name) ?? "Admin";
-            await _firebase.UpdateSupportTicketAsync(id, status, priority, actorName);
-
-            await _adminAuth.WriteAuditLogAsync(
+            await _support.AddReplyAsync(
+                ticketId,
                 User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
-                actorName,
-                action: "SUPPORT_TICKET_UPDATED",
-                targetType: "supportTicket",
-                targetId: id,
-                targetLabel: $"Ticket {id}",
-                details: $"Updated ticket (status={status ?? "unchanged"}, priority={priority ?? "unchanged"}).");
+                User.Identity?.Name ?? "Administrator",
+                message.Trim(),
+                status,
+                priority,
+                assignedAdminId,
+                assignedAdminName);
 
-            TempData["Success"] = "Ticket updated.";
-            return RedirectToAction(nameof(Details), new { id });
+            return RedirectToAction(nameof(Details), new { id = ticketId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> InternalNote(string ticketId, string note)
+        {
+            if (!string.IsNullOrWhiteSpace(ticketId) && !string.IsNullOrWhiteSpace(note))
+            {
+                await _support.AddInternalNoteAsync(
+                    ticketId,
+                    User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+                    User.Identity?.Name ?? "Administrator",
+                    note.Trim());
+            }
+            return RedirectToAction(nameof(Details), new { id = ticketId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UpdateTicket(
+            string ticketId,
+            string? status,
+            string? priority,
+            string? assignedAdminId,
+            string? assignedAdminName)
+        {
+            await _support.UpdateTicketAsync(
+                ticketId,
+                User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+                User.Identity?.Name ?? "Administrator",
+                status,
+                priority,
+                assignedAdminId,
+                assignedAdminName);
+
+            return RedirectToAction(nameof(Details), new { id = ticketId });
         }
     }
 }

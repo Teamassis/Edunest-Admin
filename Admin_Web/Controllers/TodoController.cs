@@ -1,3 +1,4 @@
+using EduNestAdmin.Models;
 using EduNestAdmin.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,11 +15,21 @@ namespace EduNestAdmin.Controllers
             _firebaseService = firebaseService;
         }
 
-        [HttpGet]
         public async Task<IActionResult> Index()
         {
-            var model = await _firebaseService.GetTodoAnalyticsAsync();
-            return View(model);
+            try
+            {
+                var model = await _firebaseService.GetTodoDashboardData();
+                return View(model);
+            }
+            catch (Exception ex)
+            {
+                var fallback = new TodoViewModel
+                {
+                    LoadError = $"Unable to load To-Do List telemetry from Firestore: {ex.Message}"
+                };
+                return View(fallback);
+            }
         }
     }
 }

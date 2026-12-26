@@ -11,13 +11,13 @@ namespace EduNestAdmin.Models
         [Display(Name = "Generation")]
         public string? Generation { get; set; }
 
-        [Required]
-        [Display(Name = "Type")]
+        [Required(ErrorMessage = "Type is required.")]
+        [Display(Name = "Document Type")]
         public string Type { get; set; } = "";
 
-        [Required]
-        [Display(Name = "Lesson Type")]
-        public string LessonType { get; set; } = "Image";
+        [Required(ErrorMessage = "Lesson Type is required.")]
+        [Display(Name = "Format")]
+        public string LessonType { get; set; } = "PDF";
 
         [Display(Name = "Lesson Detail")]
         public string? DetailText { get; set; }
@@ -30,36 +30,56 @@ namespace EduNestAdmin.Models
         [Required(ErrorMessage = "Please enter a lesson title.")]
         public string? Title { get; set; }
 
-        // =========================================================
-        // NEW (added for the redesigned Library page)
-        // =========================================================
+        /// <summary>ឈ្មោះមុខវិជ្ជា (ឧ. SAD, Software Engineering) សម្រាប់បង្ហាញលើ Web & Flutter App។</summary>
+        [Display(Name = "Subject Name")]
+        public string? SubjectName { get; set; }
 
-        /// <summary>Optional. Shown as "Author / Contributor: ..." on the library card.</summary>
-        [Display(Name = "Author / Contributor")]
+        /// <summary>ឈ្មោះដេប៉ាតឺម៉ង់ (IT, Account, Management, English, Law, General)។</summary>
+        [Display(Name = "Department")]
+        public string? Department { get; set; }
+
+        [Display(Name = "Author / Group")]
         public string? Author { get; set; }
 
-        /// <summary>Size of the uploaded file in bytes, captured automatically on upload.</summary>
         public long? FileSizeBytes { get; set; }
 
-        /// <summary>When the lesson/document was first created (read back from Firestore).</summary>
         public DateTime? CreatedAt { get; set; }
 
         // ---------- Multiple images ----------
 
-        /// <summary>Image URLs already saved on this lesson (read from Firestore, never posted).</summary>
         [BindNever]
         public List<string> ExistingImageUrls { get; set; } = new();
 
-        /// <summary>New image files chosen in the form (several allowed).</summary>
         public List<IFormFile>? UploadImages { get; set; }
 
-        /// <summary>Existing image URLs the admin ticked "Remove" for while editing.</summary>
         public List<string>? RemoveImageUrls { get; set; }
 
-        /// <summary>Human-readable size, e.g. "18.4 MB". Empty string if unknown.</summary>
-        public string FileSizeLabel =>
-            FileSizeBytes.HasValue && FileSizeBytes.Value > 0
-                ? $"{FileSizeBytes.Value / 1024.0 / 1024.0:0.0} MB"
-                : "";
+        // ---------- Synced Aliases for Flutter App ----------
+
+        [BindNever]
+        public string DocType => Type;
+
+        [BindNever]
+        public string? AuthorOrGroup => Author;
+
+        [BindNever]
+        public string FileUrl => !string.IsNullOrWhiteSpace(ExistingDetailUrl)
+            ? ExistingDetailUrl
+            : (DetailText ?? "");
+
+        [BindNever]
+        public string FileSizeLabel
+        {
+            get
+            {
+                if (!FileSizeBytes.HasValue || FileSizeBytes.Value <= 0)
+                    return "";
+
+                if (FileSizeBytes.Value < 1024 * 1024)
+                    return $"{Math.Max(1, FileSizeBytes.Value / 1024.0):0} KB";
+
+                return $"{FileSizeBytes.Value / 1024.0 / 1024.0:0.0} MB";
+            }
+        }
     }
 }

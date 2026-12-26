@@ -1,148 +1,131 @@
-﻿@model EduNestAdmin.Models.LoginViewModel
-@{
-    Layout = "_Loginlayout";
-    ViewData["Title"] = "Sign In";
+﻿@{
+    Layout = "_LoginLayout";
+    ViewData["Title"] = "Login";
 }
 
-<div class="en-auth-shell">
-    <!-- Left Brand Panel -->
-    <aside class="en-auth-brand-panel">
-        <div class="en-auth-brand-top">
-            @IconHelper.BrandMark(42)
-            <div>
-                <strong>EduNest</strong>
-                <span>Administrator Portal</span>
-            </div>
+<div class="login-card">
+
+    <!-- Login icon -->
+    <div class="login-icon">
+        <span>↪</span>
+    </div>
+
+    <!-- Heading -->
+    <h1>Sign in with email</h1>
+
+    <p class="login-description">
+        Make a new doc to bring your words, data,<br />
+        and teams together. For free
+    </p>
+
+
+    <form method="post">
+
+        <!-- Email -->
+        <div class="login-input">
+
+            <span class="input-icon">✉</span>
+
+            <input type="email"
+                   name="email"
+                   placeholder="Email"
+                   autocomplete="email"
+                   required />
+
         </div>
 
-        <div class="en-auth-hero">
-            <h2>Manage your campus learning community with clarity.</h2>
-            <p>
-                A unified administration workspace for Build Bright University's EduNest platform —
-                students, library resources, moderation, announcements, and secure role-based governance.
-            </p>
-            <div class="en-auth-feature-list">
-                <div class="en-auth-feature">
-                    <span class="en-auth-feature-icon">@IconHelper.Icon("admins", size: 17)</span>
-                    <span>Firebase Authentication &amp; custom-claim RBAC</span>
-                </div>
-                <div class="en-auth-feature">
-                    <span class="en-auth-feature-icon">@IconHelper.Icon("library", size: 17)</span>
-                    <span>Academic department library &amp; lesson publishing</span>
-                </div>
-                <div class="en-auth-feature">
-                    <span class="en-auth-feature-icon">@IconHelper.Icon("reports", size: 17)</span>
-                    <span>Content moderation, reports, and support tickets</span>
-                </div>
-                <div class="en-auth-feature">
-                    <span class="en-auth-feature-icon">@IconHelper.Icon("todo", size: 17)</span>
-                    <span>Privacy-protected student planner analytics</span>
-                </div>
-            </div>
+
+        <!-- Password -->
+        <div class="login-input">
+
+            <span class="input-icon">🔒</span>
+
+            <input type="password"
+                   name="password"
+                   placeholder="Password"
+                   autocomplete="current-password"
+                   required />
+
+            <button type="button"
+                    class="password-toggle"
+                    onclick="togglePassword()">
+                ◉
+            </button>
+
         </div>
 
-        <div class="en-auth-brand-footer">
-            &copy; @DateTime.UtcNow.Year EduNest &middot; Authorized administrators only
+
+        <!-- Forgot password -->
+        <div class="forgot-password">
+            <a href="#">Forgot password?</a>
         </div>
-    </aside>
 
-    <!-- Right Sign-In Card -->
-    <main class="en-auth-form-panel">
-        <div class="en-auth-card">
-            <div class="en-auth-mobile-brand">
-                @IconHelper.BrandMark(38)
-                <div>
-                    <strong style="font-size:18px;color:var(--en-navy);display:block;line-height:1.1;">EduNest</strong>
-                    <span style="font-size:11.5px;color:var(--en-text-muted);">Administrator Portal</span>
-                </div>
-            </div>
 
-            <h1>Administrator Sign In</h1>
-            <p class="en-auth-sub">Sign in with your EduNest administrator credentials to continue.</p>
+        <!-- Login -->
+        <button type="submit" class="login-button" id="login-submit">
+            Sign in
+        </button>
 
-            @if (!string.IsNullOrWhiteSpace(ViewBag.Error as string))
-            {
-                <div class="en-alert en-alert--error" role="alert">
-                    @IconHelper.Icon("alert-triangle", size: 18)
-                    <span>@ViewBag.Error</span>
-                </div>
-            }
+    </form>
 
-            <form asp-action="Login" method="post" novalidate>
-                @Html.AntiForgeryToken()
-                <input type="hidden" asp-for="ReturnUrl" />
 
-                <div class="mb-3">
-                    <label asp-for="Email" class="en-label">Email address</label>
-                    <div class="en-input-group">
-                        <span class="en-input-lead">@IconHelper.Icon("mail", size: 17)</span>
-                        <input asp-for="Email" type="email" autocomplete="email" placeholder="admin@edunest.edu" required />
-                    </div>
-                    <span asp-validation-for="Email" class="text-danger small"></span>
-                </div>
-
-                <div class="mb-3">
-                    <label asp-for="Password" class="en-label">Password</label>
-                    <div class="en-input-group">
-                        <span class="en-input-lead">@IconHelper.Icon("lock", size: 17)</span>
-                        <input asp-for="Password" id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required />
-                        <button type="button" class="en-pw-toggle" id="togglePwBtn" aria-label="Show or hide password">
-                            <span id="eyeOpenIcon">@IconHelper.Icon("eye", size: 17)</span>
-                            <span id="eyeOffIcon" style="display:none;">@IconHelper.Icon("eye-off", size: 17)</span>
-                        </button>
-                    </div>
-                    <span asp-validation-for="Password" class="text-danger small"></span>
-                </div>
-
-                <div class="d-flex justify-content-between align-items-center mb-4">
-                    <label class="d-flex align-items-center gap-2 mb-0" style="font-size:13px;color:var(--en-text-secondary);cursor:pointer;">
-                        <input asp-for="RememberMe" class="form-check-input m-0" type="checkbox" />
-                        <span>Keep me signed in</span>
-                    </label>
-                    <a asp-action="ForgotPassword" style="font-size:13px;font-weight:600;color:var(--en-navy);">Forgot password?</a>
-                </div>
-
-                <button type="submit" class="en-btn en-btn-primary w-100 py-2" style="height:44px;font-size:14.5px;" data-loading-text="Signing in...">
-                    Sign In
-                </button>
-            </form>
-
-            <div class="mt-4 pt-3 border-top text-center" style="border-color:var(--en-divider) !important;font-size:12px;color:var(--en-text-muted);">
-                Access is restricted to verified <strong>Normal Admin</strong> and <strong>Super Admin</strong> accounts.
-                Student accounts cannot sign in here.
-            </div>
+    <!-- Error -->
+    @if (!string.IsNullOrEmpty(ViewBag.Error))
+    {
+        <div class="login-error">
+            @ViewBag.Error
         </div>
-    </main>
+    }
+
+
+    <!-- Divider -->
+    <div class="login-divider">
+        <span></span>
+        <small>Or sign in with</small>
+        <span></span>
+    </div>
+
+
+    <!-- Social login -->
+    <div class="social-buttons">
+
+        <button type="button" class="social-button">
+            <span class="google">G</span>
+        </button>
+
+        <button type="button" class="social-button">
+            <span class="facebook">f</span>
+        </button>
+
+        <button type="button" class="social-button">
+            <span class="apple">●</span>
+        </button>
+
+    </div>
+
 </div>
 
+
 @section Scripts {
-    @{ await Html.RenderPartialAsync("_ValidationScriptsPartial"); }
+
     <script>
-        (function () {
-            const pw = document.getElementById('loginPassword');
-            const btn = document.getElementById('togglePwBtn');
-            const openIcon = document.getElementById('eyeOpenIcon');
-            const offIcon = document.getElementById('eyeOffIcon');
-            if (btn && pw) {
-                btn.addEventListener('click', function () {
-                    const show = pw.type === 'password';
-                    pw.type = show ? 'text' : 'password';
-                    openIcon.style.display = show ? 'none' : '';
-                    offIcon.style.display = show ? '' : 'none';
-                });
+        document.querySelector("form").addEventListener("submit", function () {
+            const button = document.getElementById("login-submit");
+            button.disabled = true;
+            button.textContent = "Signing in...";
+        });
+
+        function togglePassword() {
+            const password = document.querySelector(
+                'input[name="password"]'
+            );
+
+            if (password.type === "password") {
+                password.type = "text";
+            } else {
+                password.type = "password";
             }
-            const form = document.querySelector('form');
-            if (form) {
-                form.addEventListener('submit', function () {
-                    const submitBtn = form.querySelector('button[type="submit"][data-loading-text]');
-                    if (submitBtn && form.checkValidity()) {
-                        setTimeout(() => {
-                            submitBtn.disabled = true;
-                            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>' + submitBtn.getAttribute('data-loading-text');
-                        }, 0);
-                    }
-                });
-            }
-        })();
+        }
     </script>
+
 }

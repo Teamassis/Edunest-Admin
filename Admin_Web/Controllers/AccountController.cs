@@ -1,131 +1,87 @@
 ﻿using System.Security.Claims;
-using EduNestAdmin.Models;
 using EduNestAdmin.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Admin_Web.Controllers
 {
     public class AccountController : Controller
     {
-        private readonly AdminAuthService _adminAuth;
+        private readonly AdminAuthService _auth;
 
-        public AccountController(AdminAuthService adminAuth)
+        public AccountController(AdminAuthService auth)
         {
-            _adminAuth = adminAuth;
+            _auth = auth;
         }
 
-        [AllowAnonymous]
-        [HttpGet]
-        public IActionResult Login(string? returnUrl = null)
+        public IActionResult Login()
         {
-            if (User.Identity?.IsAuthenticated == true &&
-                (User.IsInRole(AdminRoles.Admin) || User.IsInRole(AdminRoles.SuperAdmin)))
+            if (User.Identity?.IsAuthenticated == true)
             {
                 return RedirectToAction("Index", "Dashboard");
             }
 
-            return View(new LoginViewModel { ReturnUrl = returnUrl });
+            return View();
         }
 
-        [AllowAnonymous]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Login(LoginViewModel model)
+        public async Task<IActionResult> Login(string email, string password)
         {
-            if (!ModelState.IsValid)
+            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
             {
-                return View(model);
+                ViewBag.Error = "Email and password are required.";
+                return View();
             }
 
-            var result = await _adminAuth.SignInWithEmailPasswordAsync(model.Email, model.Password);
-            if (!result.IsValid)
+            try
             {
-                // Never expose whether an email belongs to a Super Admin or Normal Admin.
-                ViewBag.Error = result.ErrorMessage ?? "Invalid email or password.";
-                model.Password = string.Empty;
-                return View(model);
+                var administrator = await _auth.AuthenticateAsync(
+                    email.Trim(),
+                    password);
+
+                var claims = new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, administrator.Uid),
+                    new Claim(ClaimTypes.Name, administrator.Name),
+                    new Claim(ClaimTypes.Email, administrator.Email),
+                    new Claim(ClaimTypes.Role, administrator.Role)
+                };
+
+                var identity = new ClaimsIdentity(
+                    claims,
+                    CookieAuthenticationDefaults.AuthenticationScheme);
+
+                await HttpContext.SignInAsync(
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    new ClaimsPrincipal(identity),
+                    new AuthenticationProperties
+                    {
+                        IsPersistent = true,
+                        AllowRefresh = true,
+                        ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
+                    });
+
+                return RedirectToAction("Index", "Dashboard");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                ViewBag.Error = ex.Message;
+            }
+            catch (InvalidOperationException ex)
+            {
+                ViewBag.Error = ex.Message;
             }
 
-            var claims = new List<Claim>
-            {
-                new(ClaimTypes.NameIdentifier, result.Uid),
-                new(ClaimTypes.Email, result.Email),
-                new(ClaimTypes.Name, result.Name),
-                new(ClaimTypes.Role, result.Role)
-            };
-
-            var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-            var principal = new ClaimsPrincipal(identity);
-
-            var authProperties = new AuthenticationProperties
-            {
-                IsPersistent = model.RememberMe,
-                AllowRefresh = true,
-                ExpiresUtc = model.RememberMe
-                    ? DateTimeOffset.UtcNow.AddDays(7)
-                    : DateTimeOffset.UtcNow.AddHours(8)
-            };
-
-            await HttpContext.SignInAsync(
-                CookieAuthenticationDefaults.AuthenticationScheme,
-                principal,
-                authProperties);
-
-            await _adminAuth.WriteAuditLogAsync(
-                result.Uid, result.Name,
-                action: "ADMIN_LOGIN",
-                targetType: "session",
-                targetId: result.Uid,
-                targetLabel: result.Email,
-                details: $"Signed in as {AdminRoles.DisplayName(result.Role)}.");
-
-            if (!string.IsNullOrWhiteSpace(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl))
-            {
-                return LocalRedirect(model.ReturnUrl);
-            }
-
-            return RedirectToAction("Index", "Dashboard");
+            return View();
         }
 
-        [Authorize(Roles = "admin,super_admin")]
-        [HttpPost]
-        [ValidateAntiForgeryToken]
+        [Microsoft.AspNetCore.Authorization.Authorize]
         public async Task<IActionResult> Logout()
         {
-            var uid = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (!string.IsNullOrWhiteSpace(uid))
-            {
-                _adminAuth.InvalidateAdminCache(uid);
-            }
-
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            return RedirectToAction(nameof(Login));
-        }
-
-        [AllowAnonymous]
-        [HttpGet]
-        public IActionResult ForgotPassword()
-        {
-            return View(new ForgotPasswordViewModel());
-        }
-
-        [AllowAnonymous]
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
-        {
-            if (!ModelState.IsValid)
-            {
-                return View(model);
-            }
-
-            // Fire Firebase PASSWORD_RESET flow; always return a non-enumerating response.
-            await _adminAuth.SendPasswordResetEmailAsync(model.Email);
-            ViewBag.Success = "If an authorized account matches that email, a Firebase password reset link has been sent.";
-            return View(new ForgotPasswordViewModel());
+            return RedirectToAction("Login", "Account");
         }
 
         [HttpGet]

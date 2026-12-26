@@ -1,329 +1,1046 @@
 ﻿@model EduNestAdmin.Models.DashboardViewModel
+@using System.Text.Json
 @{
-    ViewData["Title"] = "Dashboard";
-    var maxGrowth = Math.Max(1, Model.UserGrowth.DefaultIfEmpty(new MonthlyUserData()).Max(m => m.Count));
+    ViewData["Title"] = "Dashboard Overview";
+    var localSync = Model.LastSyncUtc.ToLocalTime();
+    var chatChartsJson = JsonSerializer.Serialize(Model.ChatCharts);
 }
 
-<div class="en-page-header">
-    <div>
-        <h2 class="en-page-title">Welcome back, @Model.AdminName</h2>
-        <p class="en-page-subtitle">Live overview of EduNest platform metrics from Cloud Firestore.</p>
-    </div>
-    <div class="en-page-actions">
-        <a asp-controller="Notifications" asp-action="Index" class="en-btn en-btn-soft en-btn-sm">
-            @IconHelper.Icon("send", size: 15)
-            <span>Send Announcement</span>
-        </a>
-        <a asp-controller="Library" asp-action="Create" class="en-btn en-btn-primary en-btn-sm">
-            @IconHelper.Icon("plus", size: 15)
-            <span>Add Category</span>
-        </a>
-    </div>
-</div>
+<style>
+    .exec-dashboard {
+        background: #f5f6fb;
+        padding: 4px 2px 24px;
+        color: #111827;
+        font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
 
-<!-- ============ PRIMARY KPI CARDS ============ -->
-<section class="en-kpi-grid">
-    <div class="en-kpi-card">
-        <div class="en-kpi-top">
-            <span class="en-kpi-label">Total Students</span>
-            <span class="en-kpi-icon">@IconHelper.Icon("users", size: 18)</span>
-        </div>
-        <div class="en-kpi-value">@Model.TotalUsers</div>
-        <div class="en-kpi-meta">
-            @if (Model.SuspendedUsers > 0)
-            {
-                <span style="color:var(--en-error);font-weight:600;">@Model.SuspendedUsers suspended</span>
-                <span> &middot; </span>
-            }
-            <a asp-controller="Users" asp-action="Index">View directory &rarr;</a>
-        </div>
-    </div>
+    /* Top Header */
+    .exec-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+    }
 
-    <div class="en-kpi-card">
-        <div class="en-kpi-top">
-            <span class="en-kpi-label">Active Posts</span>
-            <span class="en-kpi-icon en-kpi-icon--info">@IconHelper.Icon("posts", size: 18)</span>
-        </div>
-        <div class="en-kpi-value">@Model.TotalPosts</div>
-        <div class="en-kpi-meta">@Model.TotalComments comments &middot; <a asp-controller="Posts" asp-action="Index">Moderate &rarr;</a></div>
-    </div>
+    .exec-title-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
 
-    <div class="en-kpi-card">
-        <div class="en-kpi-top">
-            <span class="en-kpi-label">Library Categories</span>
-            <span class="en-kpi-icon">@IconHelper.Icon("library", size: 18)</span>
-        </div>
-        <div class="en-kpi-value">@Model.TotalLibraryCategories</div>
-        <div class="en-kpi-meta">@Model.TotalLibraryItems total lessons &middot; <a asp-controller="Library" asp-action="Index">Manage &rarr;</a></div>
-    </div>
+    .exec-title {
+        font-size: 1.45rem;
+        font-weight: 700;
+        color: #111827;
+        margin: 0;
+        letter-spacing: -0.02em;
+    }
 
-    <div class="en-kpi-card">
-        <div class="en-kpi-top">
-            <span class="en-kpi-label">Reports Awaiting Review</span>
-            <span class="en-kpi-icon @(Model.PendingReports > 0 ? "en-kpi-icon--danger" : "en-kpi-icon--success")">@IconHelper.Icon("reports", size: 18)</span>
-        </div>
-        <div class="en-kpi-value">@Model.PendingReports</div>
-        <div class="en-kpi-meta">@Model.TotalReports total &middot; <a asp-controller="Reports" asp-action="Index">Review queue &rarr;</a></div>
-    </div>
+    .exec-pill {
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+    }
 
-    <div class="en-kpi-card">
-        <div class="en-kpi-top">
-            <span class="en-kpi-label">Open Support Tickets</span>
-            <span class="en-kpi-icon @(Model.OpenSupportTickets > 0 ? "en-kpi-icon--warn" : "en-kpi-icon--success")">@IconHelper.Icon("support", size: 18)</span>
-        </div>
-        <div class="en-kpi-value">@Model.OpenSupportTickets</div>
-        <div class="en-kpi-meta">@Model.TotalFaqs published FAQs &middot; <a asp-controller="Support" asp-action="Index">Open desk &rarr;</a></div>
-    </div>
-</section>
+    .exec-pill--brand {
+        background: #eef2ff;
+        border-color: #c7d2fe;
+        color: #4f46e5;
+    }
 
-<!-- ============ SUPER ADMIN SUMMARY STRIP ============ -->
-@if (Model.IsSuperAdmin)
-{
-    <section class="en-card mb-4">
-        <div class="en-card-header">
-            <h3 class="en-card-title">
-                @IconHelper.Icon("admins", size: 17)
-                <span>Administrator Governance</span>
-                <span class="en-badge en-badge--navy">Super Admin</span>
-            </h3>
-            <div class="d-flex gap-2">
-                <a asp-controller="AdminManagement" asp-action="Index" class="en-btn en-btn-soft en-btn-sm">Manage Admins</a>
-                <a asp-controller="AuditLogs" asp-action="Index" class="en-btn en-btn-outline en-btn-sm">Audit Logs</a>
+    .exec-subtitle {
+        margin: 4px 0 0;
+        font-size: 0.78rem;
+        color: #64748b;
+    }
+
+    .exec-search-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 7px 12px;
+        min-width: 280px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    .exec-search-badge {
+        background: #f1f5f9;
+        color: #64748b;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 6px;
+    }
+
+    .exec-search-input {
+        border: none;
+        outline: none;
+        width: 100%;
+        font-size: 0.8rem;
+        color: #1e293b;
+        background: transparent;
+    }
+
+    /* 6 Top KPI Stat Cards */
+    .exec-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+
+    .exec-kpi-card {
+        background: #ffffff;
+        border: 1px solid #e6e8f0;
+        border-radius: 14px;
+        padding: 14px 16px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+        transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+
+    .exec-kpi-card--danger {
+        border-color: #fecdd3;
+        background: linear-gradient(180deg, #ffffff 0%, #fffafb 100%);
+    }
+
+    .exec-kpi-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+    }
+
+    .exec-kpi-label {
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        text-transform: uppercase;
+    }
+
+    .exec-kpi-icon {
+        font-size: 0.85rem;
+        color: #475569;
+    }
+
+    .exec-kpi-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #e11d48;
+        display: inline-block;
+    }
+
+    .exec-kpi-value {
+        font-size: 1.4rem;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.2;
+        margin-bottom: 6px;
+    }
+
+    .exec-kpi-value--red { color: #e11d48; }
+    .exec-kpi-value--green { color: #059669; }
+
+    .exec-kpi-foot {
+        font-size: 0.72rem;
+        color: #64748b;
+    }
+
+    .exec-kpi-foot--green { color: #059669; font-weight: 500; }
+    .exec-kpi-foot--red { color: #e11d48; font-weight: 500; }
+
+    /* Main 2-Column Layout */
+    .exec-main-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2.1fr) minmax(310px, 1fr);
+        gap: 16px;
+        align-items: start;
+    }
+
+    .exec-col {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .exec-two-col {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    /* Panels */
+    .exec-panel {
+        background: #ffffff;
+        border: 1px solid #e6e8f0;
+        border-radius: 16px;
+        padding: 16px 18px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.025);
+        transition: box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+    }
+
+    .exec-panel.is-highlighted {
+        border-color: #6366f1;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+    }
+
+    .exec-panel.is-dimmed {
+        opacity: 0.45;
+    }
+
+    .exec-panel-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+
+    .exec-panel-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .exec-icon-box {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+    }
+
+    .exec-icon-box--rose { background: #fff1f2; color: #e11d48; }
+    .exec-icon-box--slate { background: #f1f5f9; color: #334155; }
+    .exec-icon-box--indigo { background: #eef2ff; color: #4f46e5; }
+    .exec-icon-box--purple { background: #f3e8ff; color: #7c3aed; }
+
+    .exec-panel-title {
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0;
+    }
+
+    .exec-panel-sub {
+        font-size: 0.72rem;
+        color: #64748b;
+        margin: 2px 0 0;
+    }
+
+    .exec-badge {
+        font-size: 0.7rem;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #475569;
+        white-space: nowrap;
+        text-decoration: none;
+    }
+
+    .exec-badge--purple {
+        background: #f3e8ff;
+        border-color: #ddd6fe;
+        color: #6d28d9;
+    }
+
+    /* Chips */
+    .exec-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 12px;
+    }
+
+    .exec-chip {
+        font-size: 0.71rem;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+    }
+
+    .exec-chip--rose { background: #fff1f2; border-color: #fecdd3; color: #e11d48; }
+    .exec-chip--amber { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .exec-chip--emerald { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+
+    /* Sub Preview Card inside Report & Support */
+    .exec-subcard {
+        border: 1px solid #fecdd3;
+        background: #fffafb;
+        border-radius: 12px;
+        padding: 12px 14px;
+    }
+
+    .exec-subcard--neutral {
+        border-color: #e2e8f0;
+        background: #ffffff;
+    }
+
+    .exec-subcard-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+    }
+
+    .exec-subcard-tags {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 0.75rem;
+        color: #1e293b;
+        font-weight: 600;
+    }
+
+    .exec-mini-pill {
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: #f1f5f9;
+        color: #475569;
+    }
+
+    .exec-mini-pill--rose {
+        background: #ffe4e6;
+        color: #e11d48;
+    }
+
+    .exec-subcard-meta {
+        font-size: 0.72rem;
+        color: #64748b;
+    }
+
+    /* Chat Management (Matching Chat/Index.cshtml Style) */
+    .exec-chat-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+
+    .exec-chat-box {
+        border: 1px solid #e6e8f0;
+        border-radius: 12px;
+        padding: 10px 12px;
+        background: #fcfcfd;
+    }
+
+    .exec-chat-box-label {
+        font-size: 0.66rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+    }
+
+    .exec-chat-box-val {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .exec-chat-box-sub {
+        font-size: 0.7rem;
+        color: #64748b;
+        margin-top: 2px;
+    }
+
+    .exec-chat-chart-card {
+        border: 1px solid #edf0f7;
+        border-radius: 14px;
+        padding: 14px;
+        background: #ffffff;
+    }
+
+    .exec-chat-controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+
+    .exec-seg {
+        display: inline-flex;
+        background: #f4f5f8;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        padding: 3px;
+        gap: 2px;
+    }
+
+    .exec-seg button {
+        border: none;
+        background: transparent;
+        color: #64748b;
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 7px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .exec-seg button.active {
+        background: #ffffff;
+        color: #6d28d9;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    .exec-chart-canvas-wrap {
+        position: relative;
+        height: 220px;
+        width: 100%;
+    }
+
+    .exec-chart-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+        font-size: 0.74rem;
+        color: #64748b;
+    }
+
+    /* Right Column: Library Insights */
+    .exec-mini-stats-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .exec-mini-box {
+        border: 1px solid #e6e8f0;
+        background: #f8fafc;
+        border-radius: 10px;
+        padding: 8px 10px;
+        text-align: center;
+    }
+
+    .exec-mini-box-val {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .exec-mini-box-lbl {
+        font-size: 0.68rem;
+        color: #64748b;
+    }
+
+    .exec-dept-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .exec-dept-row-top {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.75rem;
+        margin-bottom: 4px;
+        color: #1e293b;
+        font-weight: 600;
+    }
+
+    .exec-dept-count {
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .exec-progress-track {
+        height: 6px;
+        background: #eef2f7;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+
+    .exec-progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #4f46e5, #6366f1);
+    }
+
+    /* Right Column: To-Do Usage & Compliance */
+    .exec-privacy-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 9px 11px;
+        font-size: 0.71rem;
+        color: #475569;
+        line-height: 1.45;
+        margin-bottom: 12px;
+    }
+
+    .exec-todo-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .exec-todo-box {
+        border: 1px solid #e6e8f0;
+        border-radius: 10px;
+        padding: 9px 11px;
+        background: #ffffff;
+    }
+
+    .exec-todo-lbl {
+        font-size: 0.63rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        margin-bottom: 3px;
+    }
+
+    .exec-todo-val {
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #0f172a;
+    }
+
+    .exec-todo-val--red { color: #e11d48; }
+
+    .exec-todo-sub {
+        font-size: 0.7rem;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .exec-panel-link {
+        text-decoration: none;
+        color: inherit;
+        display: block;
+    }
+
+    /* Responsive */
+    @@media (max-width: 1280px) {
+        .exec-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .exec-main-grid { grid-template-columns: 1fr; }
+    }
+
+    @@media (max-width: 768px) {
+        .exec-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .exec-two-col { grid-template-columns: 1fr; }
+        .exec-chat-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .exec-search-box { width: 100%; min-width: 0; }
+    }
+</style>
+
+<div class="exec-dashboard">
+
+    <!-- ============ HEADER BAR ============ -->
+    <div class="exec-topbar">
+        <div>
+            <div class="exec-title-row">
+                <h1 class="exec-title">Dashboard Overview</h1>
+                <span class="exec-pill">View-Only Mode</span>
+                <span class="exec-pill exec-pill--brand">Admin Management • BBU Core</span>
             </div>
+            <p class="exec-subtitle">
+                Last sync: @localSync.ToString("MMM dd, yyyy, HH:mm") • Executive read-only monitoring snapshot
+            </p>
         </div>
-        <div class="en-card-body">
-            <div class="row g-3 text-center text-md-start">
-                <div class="col-6 col-md-3">
-                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Total Administrators</div>
-                    <div style="font-size:24px;font-weight:700;color:var(--en-navy);">@Model.TotalAdmins</div>
-                </div>
-                <div class="col-6 col-md-3">
-                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Active Accounts</div>
-                    <div style="font-size:24px;font-weight:700;color:var(--en-success);">@Model.ActiveAdmins</div>
-                </div>
-                <div class="col-6 col-md-3">
-                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Super Admins</div>
-                    <div style="font-size:24px;font-weight:700;color:var(--en-slate);">@Model.SuperAdminCount</div>
-                </div>
-                <div class="col-6 col-md-3">
-                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Recent Audit Entries</div>
-                    <div style="font-size:24px;font-weight:700;color:var(--en-slate);">@Model.RecentAuditCount</div>
-                </div>
+
+        <div class="exec-search-box">
+            <span class="exec-search-badge">a</span>
+            <input type="text"
+                   id="dashboardHighlightInput"
+                   class="exec-search-input"
+                   placeholder="Highlight sections (FOSAT, spam, FAQ, F..." />
+        </div>
+    </div>
+
+    <!-- ============ 6 STAT CARDS ============ -->
+    <section class="exec-kpi-grid">
+        <div class="exec-kpi-card" data-search="active users">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Active Users</span>
+                <span class="exec-kpi-icon">👥</span>
             </div>
+            <div class="exec-kpi-value">@Model.ActiveUsers / @Model.TotalUsers</div>
+            <div class="exec-kpi-foot exec-kpi-foot--green">↗ +@Model.ActiveUsersGrowthPercent% this month</div>
+        </div>
+
+        <div class="exec-kpi-card" data-search="library files pdf faculties">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Library Files</span>
+                <span class="exec-kpi-icon">📄</span>
+            </div>
+            <div class="exec-kpi-value">@Model.TotalLibraryItems PDFs</div>
+            <div class="exec-kpi-foot">@Model.DepartmentsTracked Faculties Tracked</div>
+        </div>
+
+        <div class="exec-kpi-card exec-kpi-card--danger" data-search="open reports moderation queue">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Open Reports</span>
+                <span class="exec-kpi-dot"></span>
+            </div>
+            <div class="exec-kpi-value exec-kpi-value--red">@Model.TotalReports Active</div>
+            <div class="exec-kpi-foot exec-kpi-foot--red">@Model.ActiveReportsInQueue Active in Queue</div>
+        </div>
+
+        <div class="exec-kpi-card" data-search="to-do adoption accounts">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">To-Do Adoption</span>
+                <span class="exec-kpi-icon">◔</span>
+            </div>
+            <div class="exec-kpi-value">@Model.TodoAdoptionPercent%</div>
+            <div class="exec-kpi-foot">@Model.TodoActiveUsers / @Model.TotalUsers accounts</div>
+        </div>
+
+        <div class="exec-kpi-card exec-kpi-card--danger" data-search="respect rate compliance">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">Respect Rate</span>
+                <span class="exec-kpi-icon">ⓘ</span>
+            </div>
+            <div class="exec-kpi-value exec-kpi-value--red">@Model.ScheduleRespectRatePercent%</div>
+            <div class="exec-kpi-foot">@Model.ScheduleCompliantUsersCount compliant • @Model.AtRiskUsersCount at-risk</div>
+        </div>
+
+        <div class="exec-kpi-card" data-search="system status clusters online">
+            <div class="exec-kpi-head">
+                <span class="exec-kpi-label">System Status</span>
+                <span class="exec-kpi-icon">🛡️</span>
+            </div>
+            <div class="exec-kpi-value exec-kpi-value--green">@Model.SystemUptimePercent%</div>
+            <div class="exec-kpi-foot exec-kpi-foot--green">All Clusters Online</div>
         </div>
     </section>
-}
 
-<!-- ============ CHARTS & REPOSITORY ACTIVITY ============ -->
-<div class="row g-4 mb-4">
-    <div class="col-lg-7">
-        <div class="en-card h-100">
-            <div class="en-card-header">
-                <div>
-                    <h3 class="en-card-title">Student Sign-Ups (Last 6 Months)</h3>
-                    <span class="en-card-subtitle">Calculated from Firestore <code>users.createdAt</code> timestamps</span>
-                </div>
-            </div>
-            <div class="en-card-body">
-                @if (Model.UserGrowth.Any())
-                {
-                    <div class="en-bar-chart" role="img" aria-label="Monthly student sign-ups chart">
-                        @foreach (var point in Model.UserGrowth)
-                        {
-                            var heightPct = point.Count > 0 ? Math.Max(6, (int)Math.Round(point.Count * 100.0 / maxGrowth)) : 2;
-                            <div class="en-bar-col" title="@point.Month: @point.Count student(s)">
-                                <span class="en-bar-val">@point.Count</span>
-                                <div class="en-bar-track">
-                                    <div class="en-bar-rect" style="height:@(heightPct)%;"></div>
-                                </div>
-                                <span class="en-bar-lbl">@point.Month</span>
-                            </div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="en-empty py-4">
-                        <div class="en-empty-icon">@IconHelper.Icon("todo", size: 22)</div>
-                        <h4>No timestamped growth data yet</h4>
-                        <p class="mb-0">Student records do not currently include <code>createdAt</code> dates.</p>
-                    </div>
-                }
-            </div>
-        </div>
-    </div>
+    <!-- ============ MAIN 2-COLUMN DASHBOARD ============ -->
+    <div class="exec-main-grid">
 
-    <div class="col-lg-5">
-        <div class="en-card h-100">
-            <div class="en-card-header">
-                <h3 class="en-card-title">Library by Category</h3>
-                <a asp-controller="Library" asp-action="Index" style="font-size:12.5px;font-weight:600;">View All &rarr;</a>
-            </div>
-            <div class="en-card-body">
-                @if (Model.DepartmentActivity.Any())
-                {
-                    <div class="d-grid gap-3">
-                        @foreach (var dept in Model.DepartmentActivity.Take(7))
-                        {
+        <!-- LEFT COLUMN -->
+        <div class="exec-col">
+            <div class="exec-two-col">
+
+                <!-- Report from User -->
+                <div class="exec-panel" data-search="report from user moderation spam post target">
+                    <div class="exec-panel-head">
+                        <div class="exec-panel-title-wrap">
+                            <span class="exec-icon-box exec-icon-box--rose">⚑</span>
                             <div>
-                                <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:13px;">
-                                    <a asp-controller="Library" asp-action="Lessons" asp-route-subjectId="@dept.Id" class="fw-semibold text-truncate me-2">
-                                        @dept.Name <span style="color:var(--en-text-muted);font-weight:500;">(@dept.Code)</span>
-                                    </a>
-                                    <span style="font-size:12px;color:var(--en-text-secondary);white-space:nowrap;">@dept.DocumentCount lessons</span>
+                                <h2 class="exec-panel-title">Report from User</h2>
+                                <p class="exec-panel-sub">Moderation Summary (Read-Only)</p>
+                            </div>
+                        </div>
+                        <span class="exec-badge">Threshold: @Model.ReportThreshold</span>
+                    </div>
+
+                    <div class="exec-chips">
+                        <span class="exec-chip exec-chip--rose">@Model.ActiveReportsInQueue Active in Queue</span>
+                        <span class="exec-chip">@Model.ReportCasesCount Cases</span>
+                        <span class="exec-chip exec-chip--amber">@Model.FrequentAccountsCount Frequent Accounts</span>
+                    </div>
+
+                    @if (Model.LatestReportCase != null)
+                    {
+                        var r = Model.LatestReportCase;
+                        <a asp-controller="Reports" asp-action="Index" class="exec-panel-link">
+                            <div class="exec-subcard">
+                                <div class="exec-subcard-top">
+                                    <div class="exec-subcard-tags">
+                                        <span class="exec-mini-pill exec-mini-pill--rose">@r.Status</span>
+                                        <span class="exec-mini-pill">@r.TargetType</span>
+                                        <span>Target: @r.TargetId</span>
+                                        <span class="exec-mini-pill">@r.PrimaryReason</span>
+                                    </div>
+                                    <span class="exec-kpi-foot--red" style="font-size:0.72rem;">
+                                        @r.TotalReportsForTarget reports (@r.ActiveReportsForTarget/@Model.ReportThreshold active)
+                                    </span>
                                 </div>
-                                <div class="en-progress">
-                                    <div class="en-progress-fill" style="width:@(dept.ProgressPercent)%;"></div>
+                                <div class="exec-subcard-meta">
+                                    Masked UID @r.MaskedUid • Status: @r.AccountStatus • Attachment preview masked for privacy.
                                 </div>
                             </div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="en-empty py-4">
-                        <p class="mb-0">No library categories yet.</p>
-                    </div>
-                }
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- ============ RECENT REPORTS, SUPPORT & AUDIT ============ -->
-<div class="row g-4">
-    <div class="col-lg-6">
-        <div class="en-card h-100">
-            <div class="en-card-header">
-                <h3 class="en-card-title">Recent Reports</h3>
-                <a asp-controller="Reports" asp-action="Index" style="font-size:12.5px;font-weight:600;">View Queue &rarr;</a>
-            </div>
-            @if (Model.RecentReports.Any())
-            {
-                <div class="en-table-wrap">
-                    <table class="en-table">
-                        <thead>
-                            <tr>
-                                <th>Reason</th>
-                                <th>Type</th>
-                                <th>Status</th>
-                                <th>Submitted</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var row in Model.RecentReports)
-                            {
-                                var r = row.Report;
-                                var badge = r.Status switch
-                                {
-                                    "pending" => "en-badge--danger",
-                                    "reviewed" => "en-badge--warning",
-                                    "dismissed" => "en-badge--muted",
-                                    _ => "en-badge--success"
-                                };
-                                <tr>
-                                    <td>
-                                        <div class="fw-semibold">@r.Reason</div>
-                                        <div style="font-size:11.5px;color:var(--en-text-muted);">@(row.ReporterName ?? r.ReporterId)</div>
-                                    </td>
-                                    <td><span class="en-badge en-badge--blue">@r.TargetType</span></td>
-                                    <td><span class="en-badge @badge">@r.Status</span></td>
-                                    <td style="font-size:12px;color:var(--en-text-muted);white-space:nowrap;">@IconHelper.TimeAgo(r.CreatedAt.ToDateTime())</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
-            else
-            {
-                <div class="en-empty py-4">
-                    <p class="mb-0">No user reports submitted yet.</p>
-                </div>
-            }
-        </div>
-    </div>
-
-    <div class="col-lg-6">
-        <div class="en-card h-100">
-            <div class="en-card-header">
-                <h3 class="en-card-title">Recent Support Tickets</h3>
-                <a asp-controller="Support" asp-action="Index" style="font-size:12.5px;font-weight:600;">Support Desk &rarr;</a>
-            </div>
-            @if (Model.RecentTickets.Any())
-            {
-                <div class="en-table-wrap">
-                    <table class="en-table">
-                        <thead>
-                            <tr>
-                                <th>Subject</th>
-                                <th>Priority</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var t in Model.RecentTickets)
-                            {
-                                var pBadge = t.Priority switch
-                                {
-                                    "urgent" => "en-badge--danger",
-                                    "high" => "en-badge--warning",
-                                    _ => "en-badge--blue"
-                                };
-                                <tr>
-                                    <td>
-                                        <a asp-controller="Support" asp-action="Details" asp-route-id="@t.Id" class="fw-semibold">@t.Subject</a>
-                                        <div style="font-size:11.5px;color:var(--en-text-muted);">@t.StudentName</div>
-                                    </td>
-                                    <td><span class="en-badge @pBadge">@t.Priority</span></td>
-                                    <td><span class="en-badge en-badge--muted">@t.Status.Replace("_", " ")</span></td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
-            else
-            {
-                <div class="en-empty py-4">
-                    <div class="en-empty-icon">@IconHelper.Icon("support", size: 22)</div>
-                    <h4>No support tickets yet</h4>
-                    <p class="mb-0">Tickets written to Firestore <code>supportTickets</code> will appear here automatically.</p>
-                </div>
-            }
-        </div>
-    </div>
-</div>
-
-@if (Model.IsSuperAdmin && Model.RecentActivity.Any())
-{
-    <section class="en-card mt-4">
-        <div class="en-card-header">
-            <h3 class="en-card-title">Recent Administrator Activity</h3>
-            <a asp-controller="AuditLogs" asp-action="Index" style="font-size:12.5px;font-weight:600;">Full Audit Log &rarr;</a>
-        </div>
-        <div class="en-table-wrap">
-            <table class="en-table">
-                <thead>
-                    <tr>
-                        <th>Administrator</th>
-                        <th>Action</th>
-                        <th>Target</th>
-                        <th>Time</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var log in Model.RecentActivity)
-                    {
-                        <tr>
-                            <td class="fw-semibold">@log.ActorName</td>
-                            <td><span class="en-badge en-badge--blue">@log.Action</span></td>
-                            <td>@log.TargetLabel</td>
-                            <td style="font-size:12px;color:var(--en-text-muted);white-space:nowrap;">@IconHelper.TimeAgo(log.CreatedAt)</td>
-                        </tr>
+                        </a>
                     }
-                </tbody>
-            </table>
+                    else
+                    {
+                        <div class="exec-subcard exec-subcard--neutral">
+                            <div class="exec-subcard-meta">No active user reports in queue.</div>
+                        </div>
+                    }
+                </div>
+
+                <!-- User Support -->
+                <div class="exec-panel" data-search="user support ticket faq technical open resolved">
+                    <div class="exec-panel-head">
+                        <div class="exec-panel-title-wrap">
+                            <span class="exec-icon-box exec-icon-box--slate">🎫</span>
+                            <div>
+                                <h2 class="exec-panel-title">User Support</h2>
+                                <p class="exec-panel-sub">Ticket Snapshot</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="exec-chips">
+                        <span class="exec-chip">Total: @Model.SupportTotalTickets</span>
+                        <span class="exec-chip exec-chip--rose">Open: @Model.SupportOpenTickets</span>
+                        <span class="exec-chip exec-chip--emerald">Resolved: @Model.SupportResolvedTickets</span>
+                    </div>
+
+                    @if (Model.LatestSupportTicket != null)
+                    {
+                        var t = Model.LatestSupportTicket;
+                        <a asp-controller="Support" asp-action="Details" asp-route-id="@t.TicketId" class="exec-panel-link">
+                            <div class="exec-subcard exec-subcard--neutral">
+                                <div class="exec-subcard-top">
+                                    <span style="font-size:0.82rem; font-weight:700; color:#0f172a;">@t.Subject</span>
+                                    <span class="exec-mini-pill exec-mini-pill--rose">@t.Status</span>
+                                </div>
+                                <div class="exec-subcard-meta">
+                                    @t.UserName • @t.Category • @t.SummaryNote
+                                </div>
+                            </div>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="exec-subcard exec-subcard--neutral">
+                            <div class="exec-subcard-meta">No support tickets found.</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Chat Management (Real Data + Chart.js Purple Style from Chat View) -->
+            <div class="exec-panel" data-search="chat management private group rooms messages active users">
+                <div class="exec-panel-head">
+                    <div class="exec-panel-title-wrap">
+                        <span class="exec-icon-box exec-icon-box--purple">💬</span>
+                        <div>
+                            <h2 class="exec-panel-title">Chat Management</h2>
+                            <p class="exec-panel-sub">Usage statistics only. Message content is never shown. (Last 30 Days)</p>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                        <span class="exec-badge">@Model.ChatActiveRooms Active Rooms</span>
+                        <a asp-controller="Chat" asp-action="Index" class="exec-badge exec-badge--purple">Full Analytics →</a>
+                    </div>
+                </div>
+
+                <div class="exec-chat-stats">
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Private Chat Rooms</div>
+                        <div class="exec-chat-box-val">@Model.ChatPrivateRooms</div>
+                        <div class="exec-chat-box-sub">of @Model.ChatTotalRooms total rooms</div>
+                    </div>
+
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Group Chat Rooms</div>
+                        <div class="exec-chat-box-val">@Model.ChatGroupRooms</div>
+                        <div class="exec-chat-box-sub">@Model.ChatActiveRooms active rooms</div>
+                    </div>
+
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Messages • Last 30 Days</div>
+                        <div class="exec-chat-box-val">@Model.ChatTotalMessages.ToString("N0")</div>
+                        <div class="exec-chat-box-sub">Peak: @Model.ChatPeakDayLabel (@Model.ChatPeakDayMessages msgs)</div>
+                    </div>
+
+                    <div class="exec-chat-box">
+                        <div class="exec-chat-box-label">Total Chat Users</div>
+                        <div class="exec-chat-box-val">@Model.ChatTotalUsers</div>
+                        <div class="exec-chat-box-sub">Distinct participants</div>
+                    </div>
+                </div>
+
+                <div class="exec-chat-chart-card">
+                    <div class="exec-chat-controls">
+                        <div class="exec-seg" id="dash-chart-kind">
+                            <button type="button" class="active" data-kind="messages">Messages</button>
+                            <button type="button" data-kind="created">Rooms created</button>
+                            <button type="button" data-kind="active">Active rooms</button>
+                        </div>
+                        <div class="exec-seg" id="dash-chart-gran">
+                            <button type="button" class="active" data-gran="day">Daily</button>
+                            <button type="button" data-gran="week">Weekly</button>
+                            <button type="button" data-gran="month">Monthly</button>
+                        </div>
+                    </div>
+
+                    <div class="exec-chart-canvas-wrap">
+                        <canvas id="dash-chat-chart"></canvas>
+                    </div>
+
+                    <div class="exec-chart-footer">
+                        <span>Peak day: <strong>@Model.ChatPeakDayLabel</strong> (@Model.ChatPeakDayMessages messages)</span>
+                        <span id="dash-chart-total">Total in chart: @Model.ChatTotalMessages messages</span>
+                    </div>
+                </div>
+            </div>
         </div>
-    </section>
-}
+
+        <!-- RIGHT COLUMN -->
+        <div class="exec-col">
+
+            <!-- Library Insights -->
+            <div class="exec-panel" data-search="library insights faculties pdf fosat foba foahal folass foeaa foeaas">
+                <div class="exec-panel-head">
+                    <div class="exec-panel-title-wrap">
+                        <span class="exec-icon-box exec-icon-box--indigo">📚</span>
+                        <div>
+                            <h2 class="exec-panel-title">Library Insights</h2>
+                            <p class="exec-panel-sub">Department Repository Activity</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="exec-mini-stats-3">
+                    <div class="exec-mini-box">
+                        <div class="exec-mini-box-val">@Model.DepartmentsTracked</div>
+                        <div class="exec-mini-box-lbl">Faculties</div>
+                    </div>
+                    <div class="exec-mini-box">
+                        <div class="exec-mini-box-val">@Model.TotalLibraryItems</div>
+                        <div class="exec-mini-box-lbl">Total PDFs</div>
+                    </div>
+                    <div class="exec-mini-box">
+                        <div class="exec-mini-box-val">@Model.ActiveDepartmentsCount</div>
+                        <div class="exec-mini-box-lbl">Active</div>
+                    </div>
+                </div>
+
+                <div class="exec-dept-list">
+                    @foreach (var dept in Model.DepartmentActivity)
+                    {
+                        <div data-search="@dept.Name @dept.Code">
+                            <div class="exec-dept-row-top">
+                                <span>@(!string.IsNullOrWhiteSpace(dept.Code) ? $"{dept.Code} • " : "")@dept.Name</span>
+                                <span class="exec-dept-count">@dept.DocumentCount Docs (@dept.SharePercent%)</span>
+                            </div>
+                            <div class="exec-progress-track">
+                                <div class="exec-progress-fill" style="width:@dept.ProgressPercent%"></div>
+                            </div>
+                        </div>
+                    }
+
+                    @if (!Model.DepartmentActivity.Any())
+                    {
+                        <p class="exec-subcard-meta">No library activity yet.</p>
+                    }
+                </div>
+            </div>
+
+            <!-- To-Do Usage & Compliance -->
+            <div class="exec-panel" data-search="todo usage compliance streak respect rate schedule adherence">
+                <div class="exec-panel-head" style="margin-bottom:8px;">
+                    <div>
+                        <h2 class="exec-panel-title">To-Do Usage &amp; Compliance</h2>
+                        <p class="exec-panel-sub">Schedule Adherence</p>
+                    </div>
+                </div>
+
+                <div style="margin-bottom:10px;">
+                    <span class="exec-badge">Privacy Protected</span>
+                </div>
+
+                <div class="exec-privacy-box">
+                    <strong>Privacy Policy:</strong> Task titles, notes, and private content are hidden. Counts &amp; compliance only.
+                </div>
+
+                <div class="exec-todo-grid">
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Accounts Using To-Do</div>
+                        <div class="exec-todo-val">
+                            @Model.TodoActiveUsers / @Model.TotalUsers
+                            <span class="exec-todo-sub">(@Model.TodoAdoptionPercent%)</span>
+                        </div>
+                    </div>
+
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Regular &amp; Streaks</div>
+                        <div class="exec-todo-val">
+                            @Model.RegularUsersCount
+                            <span class="exec-todo-sub">• @Model.OccasionalUsersCount occasional</span>
+                        </div>
+                    </div>
+
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Schedule Respect Rate</div>
+                        <div class="exec-todo-val exec-todo-val--red">
+                            @Model.ScheduleRespectRatePercent%
+                            <span class="exec-todo-sub">(@Model.ScheduleCompliantUsersCount ok / @Model.AtRiskUsersCount risk)</span>
+                        </div>
+                    </div>
+
+                    <div class="exec-todo-box">
+                        <div class="exec-todo-lbl">Task Volume (Counts)</div>
+                        <div class="exec-todo-val">
+                            @Model.TotalTodoTasksCount
+                            <span class="exec-todo-sub">@Model.CompletedTodoTasksCount done</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+    (function () {
+        // 1. Highlight sections filter
+        const searchInput = document.getElementById('dashboardHighlightInput');
+        const panels = document.querySelectorAll('.exec-panel');
+
+        if (searchInput) {
+            searchInput.addEventListener('input', function () {
+                const q = this.value.trim().toLowerCase();
+                panels.forEach(panel => {
+                    panel.classList.remove('is-highlighted', 'is-dimmed');
+                    if (!q) return;
+
+                    const text = (panel.innerText + ' ' + (panel.dataset.search || '')).toLowerCase();
+                    if (text.includes(q)) {
+                        panel.classList.add('is-highlighted');
+                    } else {
+                        panel.classList.add('is-dimmed');
+                    }
+                });
+            });
+        }
+
+        // 2. Chat Management Bar Chart (Chart.js Purple Bar Style from Chat View)
+        const charts = @Html.Raw(chatChartsJson);
+        const canvas = document.getElementById('dash-chat-chart');
+        const totalEl = document.getElementById('dash-chart-total');
+        const kindWrap = document.getElementById('dash-chart-kind');
+        const granWrap = document.getElementById('dash-chart-gran');
+
+        if (!canvas || !charts || typeof Chart === 'undefined') return;
+
+        let currentKind = 'messages';
+        let currentGran = 'day';
+        let chartInstance = null;
+
+        function getSeries() {
+            if (currentKind === 'created') return charts.RoomsCreated || { Labels: [], Values: [] };
+            if (currentKind === 'active') return charts.ActiveRooms || { Labels: [], Values: [] };
+            if (currentGran === 'week') return charts.MessagesWeek || { Labels: [], Values: [] };
+            if (currentGran === 'month') return charts.MessagesMonth || { Labels: [], Values: [] };
+            return charts.MessagesDay || { Labels: [], Values: [] };
+        }
+
+        function renderChart() {
+            const series = getSeries();
+            const labels = series.Labels || [];
+            const values = series.Values || [];
+            const sum = values.reduce((a, b) => a + b, 0);
+
+            granWrap.style.display = currentKind === 'messages' ? 'inline-flex' : 'none';
+
+            const unit = currentKind === 'messages'
+                ? 'messages'
+                : currentKind === 'created'
+                    ? 'rooms created'
+                    : 'active room-buckets';
+            totalEl.textContent = `Total in chart: ${sum.toLocaleString()} ${unit}`;
+
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            chartInstance = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: currentKind === 'messages' ? 'Messages' : (currentKind === 'created' ? 'Rooms created' : 'Active rooms'),
+                        data: values,
+                        backgroundColor: '#7c3aed',
+                        hoverBackgroundColor: '#6d28d9',
+                        borderRadius: { topLeft: 6, topRight: 6 },
+                        borderSkipped: false,
+                        maxBarThickness: 28
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            padding: 10,
+                            cornerRadius: 8
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                color: '#64748b',
+                                font: { size: 11 },
+                                maxRotation: 0,
+                                autoSkip: true
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            border: { display: false },
+                            ticks: {
+                                precision: 0,
+                                color: '#64748b',
+                                font: { size: 11 }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        kindWrap.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                kindWrap.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentKind = btn.dataset.kind;
+                renderChart();
+            });
+        });
+
+        granWrap.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                granWrap.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentGran = btn.dataset.gran;
+                renderChart();
+            });
+        });
+
+        renderChart();
+    })();
+</script>

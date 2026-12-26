@@ -1,21 +1,12 @@
 @{
-    Layout = "_Loginlayout";
-    ViewData["Title"] = "Access Denied";
+    Layout = "_LoginLayout";
+    ViewData["Title"] = "Access denied";
 }
-
-<div class="d-flex align-items-center justify-content-center min-vh-100 p-4">
-    <div class="en-auth-card text-center" style="max-width:460px;">
-        <div class="en-empty-icon" style="background:var(--en-error-bg);color:var(--en-error);width:60px;height:60px;border-radius:16px;">
-            @IconHelper.Icon("shield-alert", size: 28)
-        </div>
-        <h1 style="font-size:22px;">403 &mdash; Access Denied</h1>
-        <p class="en-auth-sub">
-            Your administrator account does not have permission to access this section.
-            Super Admin privileges are required.
-        </p>
-        <a asp-controller="Dashboard" asp-action="Index" class="en-btn en-btn-primary">
-            @IconHelper.Icon("arrow-left", size: 16)
-            <span>Return to Dashboard</span>
-        </a>
-    </div>
+<div class="login-card">
+    <div class="login-icon"><span>!</span></div>
+    <h1>Access denied</h1>
+    <p class="login-description">
+        Your account is not authorized to access the EduNest admin dashboard.
+    </p>
+    <a class="login-button" href="@Url.Action("Login", "Account")">Return to login</a>
 </div>

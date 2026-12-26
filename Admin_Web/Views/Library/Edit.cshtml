@@ -1,53 +1,71 @@
 ﻿@model EduNestAdmin.Models.LibraryViewModel
+
 @{
-    ViewData["Title"] = "Edit Category";
-    ViewData["BreadcrumbParent"] = "Library";
-    ViewData["BreadcrumbParentUrl"] = Url.Action("Index", "Library");
+    ViewData["Title"] = "Edit Department";
 }
 
-<div class="en-page-header">
+
+<div class="lf-card lf-head">
     <div>
-        <h2 class="en-page-title">Edit Library Category</h2>
-        <p class="en-page-subtitle">Update the category name and optional cover image URL.</p>
+        <h2>Edit Department</h2>
+        <p>Update the department name and cover image.</p>
     </div>
-    <a asp-action="Index" class="en-btn en-btn-outline en-btn-sm">@IconHelper.Icon("arrow-left", size: 15) Back</a>
+
+    <a asp-action="Index" class="lf-btn ghost">← Back</a>
 </div>
 
-<div class="en-card" style="max-width:640px;">
-    <div class="en-card-body">
-        <form asp-action="Edit" method="post">
-            @Html.AntiForgeryToken()
-            <input type="hidden" asp-for="Id" />
-            <div asp-validation-summary="ModelOnly" class="en-alert en-alert--error"></div>
+<div class="lf-card lf-body">
 
-            <div class="mb-3">
-                <label asp-for="Category" class="en-label">Category / Department Name</label>
-                <input asp-for="Category" class="form-control" />
-                <span asp-validation-for="Category" class="text-danger small"></span>
+    <!-- The form tag helper already adds the anti-forgery token -->
+    <form asp-action="Edit" method="post">
+
+        <input type="hidden" asp-for="Id" />
+
+        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+        <div class="lf-field">
+            <label asp-for="Category" class="lf-label">Department Name</label>
+
+            <input asp-for="Category"
+                   class="lf-input"
+                   placeholder="Enter department name" />
+
+            <span asp-validation-for="Category" class="text-danger"></span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Model.Image))
+        {
+            <div class="lf-field">
+                <span class="lf-label">Current Image</span>
+                <img src="@Model.Image" alt="@Model.Category" class="lf-preview" />
             </div>
+        }
 
-            @if (!string.IsNullOrWhiteSpace(Model.Image))
-            {
-                <div class="mb-3">
-                    <label class="en-label">Current Cover</label>
-                    <img src="@Model.Image" alt="@Model.Category" style="width:180px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--en-divider);" />
-                </div>
-            }
+        <div class="lf-field">
+            <label asp-for="Image" class="lf-label">Image URL</label>
 
-            <div class="mb-4">
-                <label asp-for="Image" class="en-label">Cover Image URL</label>
-                <input asp-for="Image" class="form-control" placeholder="https://..." />
-                <span asp-validation-for="Image" class="text-danger small"></span>
-            </div>
+            <input asp-for="Image"
+                   class="lf-input"
+                   placeholder="https://..." />
 
-            <div class="d-flex gap-2">
-                <button type="submit" class="en-btn en-btn-primary">Save Changes</button>
-                <a asp-action="Index" class="en-btn en-btn-outline">Cancel</a>
-            </div>
-        </form>
-    </div>
+            <span asp-validation-for="Image" class="text-danger"></span>
+
+            <small class="lf-hint">
+                Keep the current URL if you don't want to change the image.
+            </small>
+        </div>
+
+        <div class="lf-actions">
+            <button type="submit" class="lf-btn primary">Save Changes</button>
+            <a asp-action="Index" class="lf-btn ghost">Cancel</a>
+        </div>
+
+    </form>
+
 </div>
 
 @section Scripts {
-    @{ await Html.RenderPartialAsync("_ValidationScriptsPartial"); }
+    @{
+        await Html.RenderPartialAsync("_ValidationScriptsPartial");
+    }
 }

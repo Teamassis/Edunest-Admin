@@ -1,174 +1,449 @@
-﻿using System.Security.Claims;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using EduNestAdmin.Models;
 using EduNestAdmin.Services;
+using Google.Cloud.Firestore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace EduNestAdmin.Controllers
 {
-    [Authorize(Roles = "admin,super_admin")]
+    public class CreateReportRequest
+    {
+        public string ReporterId { get; set; } = string.Empty;
+        public string TargetId { get; set; } = string.Empty;
+        public string TargetType { get; set; } = string.Empty; // "post" or "account"
+        public string? TargetAuthorId { get; set; }
+        public string Reason { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+    }
+
     public class ReportsController : Controller
     {
         private readonly ReportFlaggingService _reportFlaggingService;
         private readonly FirebaseService _firebaseService;
-        private readonly AdminAuthService _adminAuth;
+        private readonly ILogger<ReportsController> _logger;
 
         public ReportsController(
             ReportFlaggingService reportFlaggingService,
             FirebaseService firebaseService,
-            AdminAuthService adminAuth)
+            ILogger<ReportsController> logger)
         {
             _reportFlaggingService = reportFlaggingService;
             _firebaseService = firebaseService;
-            _adminAuth = adminAuth;
+            _logger = logger;
         }
 
-        [HttpGet]
-        public async Task<IActionResult> Index(string? status = null, string? targetType = null, string? search = null)
+        public async Task<IActionResult> Index(
+            string tab = "reports",
+            string status = "all",
+            string reason = "all",
+            string? caseKey = null)
         {
-            var reports = await _firebaseService.GetAllReportsAsync();
-            var users = await _firebaseService.GetUsers();
-            var userLookup = users.ToDictionary(u => u.Uid, u => u);
-            var threshold = await _reportFlaggingService.GetReportThresholdAsync();
+            string activeTab = string.Equals(tab, "history", StringComparison.OrdinalIgnoreCase)
+                ? "history"
+                : "reports";
 
-            var distinctCounts = reports
-                .GroupBy(r => $"{r.TargetType}::{r.TargetId}")
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Select(x => x.ReporterId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Count());
-
-            var rows = new List<ReportRowViewModel>();
-            foreach (var report in reports)
+            string statusFilter = ModerationConstants.Normalize(status);
+            if (statusFilter != "all" && !ModerationConstants.AllowedReportStatuses.Contains(statusFilter))
             {
-                var key = $"{report.TargetType}::{report.TargetId}";
-                int reporterCount = distinctCounts.GetValueOrDefault(key, 0);
+                statusFilter = "all";
+            }
 
-                string? accountUid = await _reportFlaggingService.ResolveAccountUidAsync(report);
-                userLookup.TryGetValue(report.ReporterId ?? "", out var reporterUser);
+            string reasonFilter = string.IsNullOrWhiteSpace(reason) ? "all" : reason.Trim();
 
-                UserViewModel? targetUser = null;
-                if (!string.IsNullOrEmpty(accountUid))
+            var thresholdTask = _reportFlaggingService.GetReportThresholdAsync();
+            var reportsTask = _firebaseService.Firestore
+                .Collection("reports")
+                .OrderByDescending("createdAt")
+                .GetSnapshotAsync();
+            var reportedUsersTask = _firebaseService.Firestore
+                .Collection("reported_users")
+                .GetSnapshotAsync();
+
+            await Task.WhenAll(thresholdTask, reportsTask, reportedUsersTask);
+
+            int threshold = thresholdTask.Result;
+            QuerySnapshot snapshot = reportsTask.Result;
+            QuerySnapshot reportedUsersSnap = reportedUsersTask.Result;
+
+            var reports = ExtractReports(snapshot);
+            var userDocCache = new Dictionary<string, DocumentSnapshot>();
+
+            bool syncedAny = reports.Any(r => r.SyncedToHistory != true);
+            if (syncedAny)
+            {
+                await _reportFlaggingService.SyncReportsToHistoryAsync(reports, userDocCache);
+                reportedUsersSnap = await _firebaseService.Firestore.Collection("reported_users").GetSnapshotAsync();
+            }
+            else
+            {
+                await _reportFlaggingService.BatchResolveMissingAuthorsAsync(reports);
+            }
+
+            bool autoActedAny = await _reportFlaggingService.EvaluateActiveReportsFromListAsync(reports);
+            if (autoActedAny)
+            {
+                snapshot = await _firebaseService.Firestore
+                    .Collection("reports")
+                    .OrderByDescending("createdAt")
+                    .GetSnapshotAsync();
+                reports = ExtractReports(snapshot);
+                reportedUsersSnap = await _firebaseService.Firestore.Collection("reported_users").GetSnapshotAsync();
+            }
+
+            var allCases = BuildCases(reports, threshold);
+
+            await _reportFlaggingService.BatchPopulateContentPreviewsAsync(allCases, userDocCache);
+
+            var allAuthorUids = allCases
+                .Select(c => c.AccountUid)
+                .Where(uid => !string.IsNullOrEmpty(uid))
+                .Cast<string>();
+            await _reportFlaggingService.BatchFetchUsersAsync(allAuthorUids, userDocCache);
+
+            foreach (var c in allCases)
+            {
+                if (!string.IsNullOrEmpty(c.AccountUid) &&
+                    userDocCache.TryGetValue(c.AccountUid, out DocumentSnapshot? userDoc))
                 {
-                    userLookup.TryGetValue(accountUid, out targetUser);
+                    if (!userDoc.Exists)
+                    {
+                        c.AccountStatus = ModerationConstants.AccountDeleted;
+                    }
+                    else
+                    {
+                        c.AccountName = userDoc.TryGetValue("name", out string n) ? n : string.Empty;
+                        c.AccountEmail = userDoc.TryGetValue("email", out string e) ? e : string.Empty;
+                        c.AccountStatus = userDoc.TryGetValue("accountStatus", out string s) && !string.IsNullOrEmpty(s)
+                            ? ModerationConstants.Normalize(s)
+                            : ModerationConstants.AccountActive;
+                    }
                 }
+            }
 
-                rows.Add(new ReportRowViewModel
+            var reasonSet = new HashSet<string>(ModerationConstants.StandardReportReasons, StringComparer.OrdinalIgnoreCase);
+            foreach (var r in reports)
+            {
+                if (!string.IsNullOrWhiteSpace(r.Reason))
+                    reasonSet.Add(r.Reason.Trim());
+            }
+
+            int activeReportsCount = reports.Count(r => ModerationConstants.ActiveReportStatuses.Contains(r.Status));
+
+            IEnumerable<ReportCaseViewModel> filteredCasesQuery = allCases;
+            if (statusFilter != "all")
+            {
+                filteredCasesQuery = filteredCasesQuery.Where(c => c.CaseStatus == statusFilter);
+            }
+            if (!string.Equals(reasonFilter, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                filteredCasesQuery = filteredCasesQuery.Where(c =>
+                    c.ReasonBreakdown.Any(rb => string.Equals(rb.Reason, reasonFilter, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            var filteredCases = filteredCasesQuery.ToList();
+            string? resolvedSelectedKey = !string.IsNullOrWhiteSpace(caseKey) &&
+                                        filteredCases.Any(c => c.CaseKey == caseKey)
+                ? caseKey
+                : filteredCases.FirstOrDefault()?.CaseKey;
+
+            var reportedAccounts = await _reportFlaggingService.GetReportedAccountsHistoryAsync(
+                threshold,
+                includeHistoryEntries: activeTab == "history",
+                cachedUsers: userDocCache,
+                prefetchedReportedUsersSnap: reportedUsersSnap);
+
+            var viewModel = new ReportsPageViewModel
+            {
+                ReportThreshold = threshold,
+                ActiveTab = activeTab,
+                StatusFilter = statusFilter,
+                ReasonFilter = reasonFilter,
+                SelectedCaseKey = resolvedSelectedKey,
+                ActiveReportsCount = activeReportsCount,
+                FrequentAccountsCount = reportedAccounts.Count(a => a.IsFrequentlyReported),
+                ReportedAccountsCount = reportedAccounts.Count,
+                AvailableReasons = reasonSet.ToList(),
+                Cases = filteredCases,
+                ReportedAccounts = activeTab == "history" ? reportedAccounts : new List<ReportedAccountHistoryItem>()
+            };
+
+            return View(viewModel);
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> Create([FromBody] CreateReportRequest? req)
+        {
+            if (req == null)
+                return BadRequest(new { success = false, message = "Request body is required." });
+
+            var report = new ReportModel
+            {
+                ReporterId = req.ReporterId,
+                TargetId = req.TargetId,
+                TargetType = req.TargetType,
+                TargetAuthorId = req.TargetAuthorId,
+                Reason = req.Reason,
+                Description = req.Description
+            };
+
+            try
+            {
+                bool created = await _reportFlaggingService.SubmitReportAsync(report);
+                return Ok(new { success = true, duplicate = !created });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UpdateThreshold(int reportThreshold, string? returnTab = "reports")
+        {
+            if (reportThreshold < ModerationConstants.MinReportThreshold ||
+                reportThreshold > ModerationConstants.MaxReportThreshold)
+            {
+                TempData["ErrorMessage"] =
+                    $"ReportThreshold must be between {ModerationConstants.MinReportThreshold} and {ModerationConstants.MaxReportThreshold}.";
+                return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports" });
+            }
+
+            await _reportFlaggingService.SetReportThresholdAsync(
+                reportThreshold,
+                User?.Identity?.Name ?? "Admin");
+
+            TempData["SuccessMessage"] = $"Auto-flag ReportThreshold updated to {reportThreshold}.";
+            return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports" });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UpdateStatus(
+            string reportId,
+            string status,
+            string? returnTab = "reports",
+            string? statusFilter = "all",
+            string? caseKey = null)
+        {
+            string normalizedStatus = ModerationConstants.Normalize(status);
+            if (string.IsNullOrWhiteSpace(reportId) ||
+                !ModerationConstants.AllowedReportStatuses.Contains(normalizedStatus))
+            {
+                TempData["ErrorMessage"] = "Invalid reportId or status.";
+                return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", status = statusFilter ?? "all", caseKey });
+            }
+
+            await _reportFlaggingService.UpdateReportStatusAsync(reportId, normalizedStatus);
+            TempData["SuccessMessage"] = $"Report status updated to '{normalizedStatus}'.";
+            return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", status = statusFilter ?? "all", caseKey });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteReportedContent(
+            string targetId,
+            string targetType,
+            string? authorUid = null,
+            string? caseKey = null,
+            string? statusFilter = "all")
+        {
+            if (string.IsNullOrWhiteSpace(targetId) || string.IsNullOrWhiteSpace(targetType))
+            {
+                TempData["ErrorMessage"] = "Invalid target for content removal.";
+                return RedirectToAction(nameof(Index), new { tab = "reports", status = statusFilter ?? "all", caseKey });
+            }
+
+            bool deleted = await _reportFlaggingService.DeleteReportedContentAsync(targetId, targetType, authorUid);
+            TempData["SuccessMessage"] = deleted
+                ? $"Removed {targetType} '{targetId}' and resolved active reports."
+                : $"Content '{targetId}' was already absent; active reports marked resolved.";
+
+            return RedirectToAction(nameof(Index), new { tab = "reports", status = statusFilter ?? "all", caseKey });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UpdateAccountStatus(
+            string uid,
+            string status,
+            string? reportId = null,
+            string? returnTab = "reports",
+            string? caseKey = null)
+        {
+            string normalizedStatus = ModerationConstants.Normalize(status);
+            if (string.IsNullOrWhiteSpace(uid) ||
+                !ModerationConstants.AllowedAccountStatuses.Contains(normalizedStatus))
+            {
+                TempData["ErrorMessage"] = "Invalid account UID or status.";
+                return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", caseKey });
+            }
+
+            await _reportFlaggingService.SetAccountStatusAsync(
+                uid,
+                normalizedStatus,
+                sendNotification: true,
+                reportId: reportId,
+                resolveRelatedReports: true);
+
+            TempData["SuccessMessage"] = normalizedStatus == ModerationConstants.AccountWarning
+                ? $"Warning notification sent to account {uid}."
+                : $"Account {uid} status set to '{normalizedStatus}'.";
+            return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", caseKey });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteAccount(
+            string uid,
+            string? reportId = null,
+            string? returnTab = "reports",
+            string? caseKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(uid))
+            {
+                TempData["ErrorMessage"] = "Invalid account UID.";
+                return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", caseKey });
+            }
+
+            await _reportFlaggingService.DeleteAccountAsync(uid, reportId);
+            TempData["SuccessMessage"] = $"Account {uid} has been permanently deleted.";
+            return RedirectToAction(nameof(Index), new { tab = returnTab ?? "reports", caseKey });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ClearAccountHistory(string uid)
+        {
+            if (string.IsNullOrWhiteSpace(uid))
+            {
+                TempData["ErrorMessage"] = "Invalid account UID.";
+                return RedirectToAction(nameof(Index), new { tab = "history" });
+            }
+
+            await _reportFlaggingService.ClearAccountHistoryAsync(uid);
+            TempData["SuccessMessage"] = $"Report history cleared for account {uid}.";
+            return RedirectToAction(nameof(Index), new { tab = "history" });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeepSyncHistory()
+        {
+            QuerySnapshot snapshot = await _firebaseService.Firestore
+                .Collection("reports")
+                .GetSnapshotAsync();
+
+            var reports = ExtractReports(snapshot);
+
+            await _reportFlaggingService.SyncReportsToHistoryAsync(reports, forceResync: true);
+            TempData["SuccessMessage"] = "Synced existing reports into Reported Accounts History.";
+            return RedirectToAction(nameof(Index), new { tab = "history" });
+        }
+
+        private List<ReportCaseViewModel> BuildCases(List<ReportModel> reports, int threshold)
+        {
+            var grouped = reports
+                .GroupBy(r => (TargetType: ModerationConstants.Normalize(r.TargetType), r.TargetId));
+
+            var result = new List<ReportCaseViewModel>();
+            foreach (var g in grouped)
+            {
+                var ordered = g.OrderByDescending(r => r.CreatedAt.ToDateTime()).ToList();
+                var latest = ordered.First();
+
+                string caseStatus;
+                if (ordered.Any(r => r.Status == ModerationConstants.StatusPending))
+                    caseStatus = ModerationConstants.StatusPending;
+                else if (ordered.Any(r => r.Status == ModerationConstants.StatusReviewed))
+                    caseStatus = ModerationConstants.StatusReviewed;
+                else if (ordered.Any(r => r.Status == ModerationConstants.StatusResolved))
+                    caseStatus = ModerationConstants.StatusResolved;
+                else
+                    caseStatus = ModerationConstants.StatusDismissed;
+
+                int activeDistinctCount = ordered
+                    .Where(r => ModerationConstants.ActiveReportStatuses.Contains(r.Status) && !string.IsNullOrEmpty(r.ReporterId))
+                    .Select(r => r.ReporterId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count();
+
+                int totalReports = ordered.Count;
+                var breakdown = ordered
+                    .GroupBy(r => string.IsNullOrWhiteSpace(r.Reason) ? "Other" : r.Reason.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .Select(rg => new ReasonBreakdownItem
+                    {
+                        Reason = rg.First().Reason is { Length: > 0 } raw ? raw.Trim() : "Other",
+                        Count = rg.Count(),
+                        Percentage = totalReports > 0 ? (int)Math.Round(rg.Count() * 100.0 / totalReports) : 0
+                    })
+                    .OrderByDescending(b => b.Count)
+                    .ToList();
+
+                string primaryReason = breakdown.FirstOrDefault()?.Reason ?? "Other";
+                string? accountUid = ordered.Select(r => r.TargetAuthorId).FirstOrDefault(u => !string.IsNullOrEmpty(u))
+                    ?? (g.Key.TargetType == ModerationConstants.TargetAccount ? g.Key.TargetId : null);
+
+                string primaryReportId = ordered
+                    .FirstOrDefault(r => ModerationConstants.ActiveReportStatuses.Contains(r.Status))?.Id
+                    ?? latest.Id
+                    ?? string.Empty;
+
+                result.Add(new ReportCaseViewModel
                 {
-                    Report = report,
-                    ReporterCount = reporterCount,
-                    ReporterName = reporterUser?.Name,
-                    ReporterEmail = reporterUser?.Email,
+                    CaseKey = $"{g.Key.TargetType}:{g.Key.TargetId}",
+                    TargetId = g.Key.TargetId,
+                    TargetType = g.Key.TargetType,
+                    PrimaryReportId = primaryReportId,
+                    CaseStatus = caseStatus,
+                    PrimaryReason = primaryReason,
+                    TotalReportCount = totalReports,
+                    ActiveReporterCount = activeDistinctCount,
+                    ReachedThreshold = activeDistinctCount >= threshold,
+                    LatestReportAt = latest.CreatedAt.ToDateTime(),
                     AccountUid = accountUid,
-                    AccountName = targetUser?.Name,
-                    AccountEmail = targetUser?.Email,
-                    AccountStatus = targetUser?.EffectiveStatus ?? "active"
+                    ReasonBreakdown = breakdown,
+                    Reports = ordered.Select(r => new ReportSubmissionItem
+                    {
+                        Id = r.Id ?? string.Empty,
+                        ReporterId = r.ReporterId,
+                        Reason = string.IsNullOrWhiteSpace(r.Reason) ? "Other" : r.Reason.Trim(),
+                        Description = r.Description,
+                        Status = r.Status,
+                        CreatedAt = r.CreatedAt.ToDateTime()
+                    }).ToList()
                 });
             }
 
-            ViewBag.TotalReports = rows.Count;
-            ViewBag.PendingCount = rows.Count(r => r.Report.Status == "pending");
-            ViewBag.ReviewedCount = rows.Count(r => r.Report.Status == "reviewed");
-            ViewBag.ResolvedCount = rows.Count(r => r.Report.Status is "resolved" or "dismissed");
-            ViewBag.ReportThreshold = threshold;
-            ViewBag.StatusFilter = status ?? "";
-            ViewBag.TypeFilter = targetType ?? "";
-            ViewBag.Search = search ?? "";
-
-            var filtered = rows.AsEnumerable();
-            if (!string.IsNullOrWhiteSpace(status))
-                filtered = filtered.Where(r => string.Equals(r.Report.Status, status, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(targetType))
-                filtered = filtered.Where(r => string.Equals(r.Report.TargetType, targetType, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var q = search.Trim().ToLowerInvariant();
-                filtered = filtered.Where(r =>
-                    (r.Report.Reason ?? "").ToLowerInvariant().Contains(q) ||
-                    (r.Report.Description ?? "").ToLowerInvariant().Contains(q) ||
-                    (r.ReporterName ?? "").ToLowerInvariant().Contains(q) ||
-                    (r.AccountName ?? "").ToLowerInvariant().Contains(q) ||
-                    (r.Report.TargetId ?? "").ToLowerInvariant().Contains(q));
-            }
-
-            return View(filtered.ToList());
+            return result
+                .OrderByDescending(c => ModerationConstants.ActiveReportStatuses.Contains(c.CaseStatus))
+                .ThenByDescending(c => c.ReachedThreshold)
+                .ThenByDescending(c => c.LatestReportAt)
+                .ToList();
         }
 
-        // Secured API endpoint for Flutter clients submitting reports with a valid Firebase ID token.
-        [AllowAnonymous]
-        [HttpPost]
-        public async Task<IActionResult> Create([FromBody] ReportModel report)
+        private List<ReportModel> ExtractReports(QuerySnapshot snapshot)
         {
-            var authHeader = Request.Headers.Authorization.ToString();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            var reports = new List<ReportModel>();
+            foreach (DocumentSnapshot doc in snapshot.Documents)
             {
-                return Unauthorized(new { error = "Missing Firebase ID token." });
+                ReportModel? model = _reportFlaggingService.ExtractReportFromSnapshot(doc);
+                if (model != null)
+                {
+                    reports.Add(model);
+                }
             }
-
-            var idToken = authHeader["Bearer ".Length..].Trim();
-            try
-            {
-                var decoded = await _firebaseService.Auth.VerifyIdTokenAsync(idToken, checkRevoked: true);
-                report.ReporterId = decoded.Uid;
-            }
-            catch
-            {
-                return Unauthorized(new { error = "Invalid or expired Firebase ID token." });
-            }
-
-            if (report == null || string.IsNullOrWhiteSpace(report.TargetId) || string.IsNullOrWhiteSpace(report.TargetType))
-            {
-                return BadRequest(new { error = "TargetId and TargetType are required." });
-            }
-
-            await _reportFlaggingService.SubmitReportAsync(report);
-            return Ok(new { ok = true });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateStatus(string reportId, string status)
-        {
-            var allowed = new[] { "pending", "reviewed", "resolved", "dismissed" };
-            if (string.IsNullOrWhiteSpace(reportId) || !allowed.Contains((status ?? "").ToLowerInvariant()))
-                return BadRequest();
-
-            await _firebaseService.Firestore.Collection("reports").Document(reportId)
-                .UpdateAsync("status", status.ToLowerInvariant());
-
-            await _adminAuth.WriteAuditLogAsync(
-                User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
-                User.FindFirstValue(ClaimTypes.Name) ?? "Admin",
-                action: "REPORT_STATUS_CHANGED",
-                targetType: "report",
-                targetId: reportId,
-                targetLabel: $"Report {reportId}",
-                details: $"Status updated to '{status}'.");
-
-            TempData["Success"] = $"Report marked as {status}.";
-            return RedirectToAction(nameof(Index));
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateAccountStatus(string uid, string status)
-        {
-            var allowed = new[] { "normal", "active", "warning", "pending", "suspended", "disabled" };
-            if (string.IsNullOrWhiteSpace(uid) || !allowed.Contains((status ?? "").ToLowerInvariant()))
-                return BadRequest();
-
-            await _reportFlaggingService.SetAccountStatusAsync(uid, status);
-
-            await _adminAuth.WriteAuditLogAsync(
-                User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
-                User.FindFirstValue(ClaimTypes.Name) ?? "Admin",
-                action: "MODERATION_ACCOUNT_ACTION",
-                targetType: "user",
-                targetId: uid,
-                targetLabel: uid,
-                details: $"Account status changed to '{status}' from Reports queue.");
-
-            TempData["Success"] = $"Account status set to {status}.";
-            return RedirectToAction(nameof(Index));
+            return reports;
         }
     }
 }
+

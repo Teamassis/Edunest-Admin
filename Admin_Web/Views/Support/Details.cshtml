@@ -1,118 +1,95 @@
-@model EduNestAdmin.Models.SupportTicketViewModel
+@model EduNestAdmin.Models.SupportDashboardViewModel
 @{
-    ViewData["Title"] = Model.Subject;
-    ViewData["BreadcrumbParent"] = "User Support";
-    ViewData["BreadcrumbParentUrl"] = Url.Action("Index", "Support");
+    ViewData["Title"] = "Support Ticket";
+    var ticket = Model.SelectedTicket!;
 }
 
-@if (TempData["Success"] != null)
-{
-    <div class="en-alert en-alert--success">@IconHelper.Icon("check-circle", size: 17)<span>@TempData["Success"]</span></div>
-}
-@if (TempData["Error"] != null)
-{
-    <div class="en-alert en-alert--error">@IconHelper.Icon("alert-triangle", size: 17)<span>@TempData["Error"]</span></div>
-}
-
-<div class="en-page-header">
-    <div>
-        <a asp-action="Index" style="font-size:13px;font-weight:600;color:var(--en-text-secondary);">
-            @IconHelper.Icon("arrow-left", size: 14) Back to Support Desk
-        </a>
-        <h2 class="en-page-title mt-1">@Model.Subject</h2>
-        <p class="en-page-subtitle">Ticket <span class="en-mono">@Model.Id</span> &middot; From @Model.StudentName (@Model.StudentEmail)</p>
-    </div>
+<div class="page-header">
+    <h1 class="page-title">@ticket.Subject</h1>
+    <p class="page-subtitle">@ticket.TicketId · @ticket.Category</p>
 </div>
 
-<div class="row g-4">
-    <div class="col-lg-8">
-        <div class="en-card">
-            <div class="en-card-header">
-                <h3 class="en-card-title">Conversation</h3>
-                <span class="en-badge en-badge--blue">@Model.Messages.Count message(s)</span>
-            </div>
-
-            <div class="en-chat-thread">
-                @if (!Model.Messages.Any())
-                {
-                    <div class="text-center py-4" style="color:var(--en-text-muted);font-size:13px;">
-                        @(string.IsNullOrWhiteSpace(Model.LastMessagePreview) ? "No messages recorded yet." : Model.LastMessagePreview)
-                    </div>
-                }
-                else
-                {
-                    @foreach (var m in Model.Messages)
+<section class="support-detail-grid">
+    <div class="panel support-conversation">
+        <div class="support-messages" id="support-messages">
+            @foreach (var message in Model.Messages)
+            {
+                <div class="support-message @(message.SenderRole == "admin" ? "support-message--admin" : "")">
+                    <strong>@(message.SenderRole == "admin" ? "Administrator" : ticket.UserName)</strong>
+                    <p>@message.Message</p>
+                    @foreach (var image in message.ImageUrls)
                     {
-                        var isAdmin = string.Equals(m.SenderRole, "admin", StringComparison.OrdinalIgnoreCase);
-                        <div class="en-bubble @(isAdmin ? "en-bubble--admin" : "en-bubble--student")">
-                            <div class="en-bubble-meta">@m.SenderName &middot; @IconHelper.TimeAgo(m.CreatedAt)</div>
-                            <div style="white-space:pre-wrap;">@m.Body</div>
-                        </div>
+                        <a href="@image" target="_blank" rel="noopener">View attachment</a>
                     }
-                }
-            </div>
-
-            <div class="en-card-body border-top" style="border-color:var(--en-divider)!important;">
-                <form asp-action="Reply" method="post">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <label class="en-label">Reply to Student</label>
-                    <textarea name="replyBody" rows="3" class="form-control mb-3" placeholder="Type your response... A notification will be sent to the student." required></textarea>
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <select name="newStatus" class="en-select" style="min-width:170px;">
-                            <option value="">Keep status (@Model.Status)</option>
-                            <option value="in_progress">Set In Progress</option>
-                            <option value="resolved">Set Resolved</option>
-                            <option value="closed">Close Ticket</option>
-                        </select>
-                        <button type="submit" class="en-btn en-btn-primary">
-                            @IconHelper.Icon("send", size: 15)
-                            <span>Send Reply</span>
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-lg-4">
-        <div class="en-card">
-            <div class="en-card-header">
-                <h3 class="en-card-title">Ticket Details</h3>
-            </div>
-            <div class="en-card-body">
-                <form asp-action="UpdateMeta" method="post">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" name="id" value="@Model.Id" />
-                    <div class="mb-3">
-                        <label class="en-label">Status</label>
-                        <select name="status" class="form-select">
-                            <option value="open" selected="@(Model.Status == "open")">Open</option>
-                            <option value="in_progress" selected="@(Model.Status == "in_progress")">In Progress</option>
-                            <option value="resolved" selected="@(Model.Status == "resolved")">Resolved</option>
-                            <option value="closed" selected="@(Model.Status == "closed")">Closed</option>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="en-label">Priority</label>
-                        <select name="priority" class="form-select">
-                            <option value="low" selected="@(Model.Priority == "low")">Low</option>
-                            <option value="normal" selected="@(Model.Priority == "normal")">Normal</option>
-                            <option value="high" selected="@(Model.Priority == "high")">High</option>
-                            <option value="urgent" selected="@(Model.Priority == "urgent")">Urgent</option>
-                        </select>
-                    </div>
-                    <button type="submit" class="en-btn en-btn-soft w-100">Update Ticket</button>
-                </form>
-
-                <hr class="my-4" style="border-color:var(--en-divider);" />
-
-                <div class="d-grid gap-2" style="font-size:12.5px;">
-                    <div class="d-flex justify-content-between"><span style="color:var(--en-text-muted);">Category</span><span class="fw-semibold">@Model.Category</span></div>
-                    <div class="d-flex justify-content-between"><span style="color:var(--en-text-muted);">Assigned To</span><span>@(Model.AssignedAdminName ?? "Unassigned")</span></div>
-                    <div class="d-flex justify-content-between"><span style="color:var(--en-text-muted);">Created</span><span>@(Model.CreatedAt?.ToString("MMM d, yyyy") ?? "—")</span></div>
+                    <small>@message.CreatedAt?.ToLocalTime().ToString("MMM d, HH:mm")</small>
                 </div>
-            </div>
+            }
         </div>
+
+        <form asp-action="Reply" method="post" class="support-reply">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ticketId" value="@ticket.Id" />
+            <textarea name="message" rows="3" required placeholder="Write a reply..."></textarea>
+            <div>
+                <select name="status">
+                    @foreach (var value in new[] { "open", "in_progress", "waiting_for_user", "resolved", "closed" })
+                    {
+                        <option value="@value" selected="@(ticket.Status == value)">@value.Replace('_', ' ')</option>
+                    }
+                </select>
+                <select name="priority">
+                    @foreach (var value in new[] { "low", "normal", "high", "urgent" })
+                    {
+                        <option value="@value" selected="@(ticket.Priority == value)">@value</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-primary">Send Reply</button>
+            </div>
+        </form>
     </div>
-</div>
+
+    <aside class="panel support-sidebar">
+        <h2>Ticket details</h2>
+        <dl>
+            <dt>User</dt><dd>@ticket.UserName</dd>
+            <dt>Email</dt><dd>@ticket.UserEmail</dd>
+            <dt>Status</dt><dd>@ticket.Status.Replace('_', ' ')</dd>
+            <dt>Priority</dt><dd>@ticket.Priority</dd>
+            <dt>Assigned to</dt><dd>@(ticket.AssignedAdminName ?? "Unassigned")</dd>
+        </dl>
+
+        <form asp-action="UpdateTicket" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ticketId" value="@ticket.Id" />
+            <label>Status</label>
+            <select name="status" class="form-select">
+                @foreach (var value in new[] { "open", "in_progress", "waiting_for_user", "resolved", "closed" })
+                {
+                    <option value="@value" selected="@(ticket.Status == value)">@value.Replace('_', ' ')</option>
+                }
+            </select>
+            <label>Priority</label>
+            <select name="priority" class="form-select">
+                @foreach (var value in new[] { "low", "normal", "high", "urgent" })
+                {
+                    <option value="@value" selected="@(ticket.Priority == value)">@value</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-outline-primary w-100 mt-3">Update Ticket</button>
+        </form>
+
+        <h2 class="mt-4">Internal notes</h2>
+        <div class="support-notes">
+            @foreach (var note in Model.InternalNotes)
+            {
+                <div><strong>@note.SenderId</strong><p>@note.Message</p></div>
+            }
+        </div>
+        <form asp-action="InternalNote" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ticketId" value="@ticket.Id" />
+            <textarea name="note" rows="3" required placeholder="Admin-only note"></textarea>
+            <button type="submit" class="btn btn-outline-secondary mt-2">Add Internal Note</button>
+        </form>
+    </aside>
+</section>

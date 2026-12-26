@@ -1,125 +1,79 @@
-@model EduNestAdmin.Models.SupportIndexViewModel
+@model EduNestAdmin.Models.SupportDashboardViewModel
 @{
     ViewData["Title"] = "User Support";
 }
 
-<div class="en-page-header">
-    <div>
-        <h2 class="en-page-title">User Support Desk</h2>
-        <p class="en-page-subtitle">Review and reply to student support tickets stored in Firestore (<code>supportTickets</code>).</p>
-    </div>
+<div class="page-header">
+    <h1 class="page-title">User Support</h1>
+    <p class="page-subtitle">Manage student support requests</p>
 </div>
 
-<div class="en-alert en-alert--info mb-4">
-    @IconHelper.Icon("info", size: 17)
-    <div style="font-size:13px;">
-        <strong>Mobile App Integration Note:</strong> The EduNest Flutter app currently directs support inquiries to email (<code>support@edunest.edu</code>).
-        When the mobile app writes tickets to Firestore <code>supportTickets/{ticketId}</code> (with messages in <code>messages/</code>), they will appear here live,
-        and admin replies automatically send an in-app notification to the student's <code>notifications</code> collection.
-    </div>
-</div>
-
-<section class="en-kpi-grid">
-    <div class="en-kpi-card">
-        <div class="en-kpi-top"><span class="en-kpi-label">Open Tickets</span><span class="en-kpi-icon en-kpi-icon--warn">@IconHelper.Icon("support", size: 18)</span></div>
-        <div class="en-kpi-value">@Model.OpenCount</div>
-    </div>
-    <div class="en-kpi-card">
-        <div class="en-kpi-top"><span class="en-kpi-label">In Progress</span><span class="en-kpi-icon en-kpi-icon--info">@IconHelper.Icon("clock", size: 18)</span></div>
-        <div class="en-kpi-value">@Model.InProgressCount</div>
-    </div>
-    <div class="en-kpi-card">
-        <div class="en-kpi-top"><span class="en-kpi-label">Resolved / Closed</span><span class="en-kpi-icon en-kpi-icon--success">@IconHelper.Icon("check-circle", size: 18)</span></div>
-        <div class="en-kpi-value">@Model.ResolvedCount</div>
-    </div>
-    <div class="en-kpi-card">
-        <div class="en-kpi-top"><span class="en-kpi-label">Urgent Open</span><span class="en-kpi-icon en-kpi-icon--danger">@IconHelper.Icon("alert-triangle", size: 18)</span></div>
-        <div class="en-kpi-value">@Model.UrgentCount</div>
-    </div>
+<section class="stat-grid">
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Total Tickets</span></div><div class="stat-value">@Model.TotalTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">New / Unread</span></div><div class="stat-value">@Model.NewTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Open</span></div><div class="stat-value">@Model.OpenTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">In Progress</span></div><div class="stat-value">@Model.InProgressTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Waiting for User</span></div><div class="stat-value">@Model.WaitingForUserTickets</div></div>
+    <div class="stat-card"><div class="stat-card-top"><span class="stat-label">Resolved</span></div><div class="stat-value">@Model.ResolvedTickets</div></div>
 </section>
 
-<div class="en-card">
-    <form method="get" class="en-toolbar">
-        <div class="en-toolbar-group">
-            <div class="en-search-box">
-                @IconHelper.Icon("search", size: 16)
-                <input type="text" name="search" value="@Model.Search" placeholder="Search subject, student, or ticket ID..." />
-            </div>
-            <select name="status" class="en-select" onchange="this.form.submit()">
-                <option value="">All Statuses</option>
-                <option value="open" selected="@(Model.StatusFilter == "open")">Open</option>
-                <option value="in_progress" selected="@(Model.StatusFilter == "in_progress")">In Progress</option>
-                <option value="resolved" selected="@(Model.StatusFilter == "resolved")">Resolved</option>
-                <option value="closed" selected="@(Model.StatusFilter == "closed")">Closed</option>
-            </select>
-            <select name="priority" class="en-select" onchange="this.form.submit()">
-                <option value="">All Priorities</option>
-                <option value="urgent" selected="@(Model.PriorityFilter == "urgent")">Urgent</option>
-                <option value="high" selected="@(Model.PriorityFilter == "high")">High</option>
-                <option value="normal" selected="@(Model.PriorityFilter == "normal")">Normal</option>
-                <option value="low" selected="@(Model.PriorityFilter == "low")">Low</option>
-            </select>
-            <button type="submit" class="en-btn en-btn-soft en-btn-sm">Filter</button>
-        </div>
+<section class="panel" style="margin-top:24px;">
+    <form method="get" class="support-filter">
+        <input type="search" name="search" value="@ViewBag.Search" placeholder="Search ticket, user, email, or subject" />
+        <select name="status" value="@ViewBag.Status">
+            <option value="">All statuses</option>
+            @foreach (var value in new[] { "open", "in_progress", "waiting_for_user", "resolved", "closed" })
+            {
+                <option value="@value" selected="@(ViewBag.Status == value)">@value.Replace('_', ' ')</option>
+            }
+        </select>
+        <select name="category">
+            <option value="">All categories</option>
+            @foreach (var value in new[] { "Account & Login", "Profile Problems", "Posts & Comments", "Chat & Calls", "Library & Learning Materials", "Notifications", "Privacy & Security", "Bug Report", "Other" })
+            {
+                <option value="@value" selected="@(ViewBag.Category == value)">@value</option>
+            }
+        </select>
+        <select name="priority">
+            <option value="">All priorities</option>
+            @foreach (var value in new[] { "low", "normal", "high", "urgent" })
+            {
+                <option value="@value" selected="@(ViewBag.Priority == value)">@value</option>
+            }
+        </select>
+        <button type="submit" class="btn btn-primary">Filter</button>
     </form>
 
-    @if (!Model.Tickets.Any())
-    {
-        <div class="en-empty">
-            <div class="en-empty-icon">@IconHelper.Icon("support", size: 24)</div>
-            <h4>No support tickets yet</h4>
-            <p class="mb-0">No tickets exist in Firestore <code>supportTickets</code> matching your current filter.</p>
-        </div>
-    }
-    else
-    {
-        <div class="en-table-wrap">
-            <table class="en-table">
-                <thead>
-                    <tr>
-                        <th>Subject</th>
-                        <th>Student</th>
-                        <th>Priority</th>
-                        <th>Status</th>
-                        <th>Updated</th>
-                        <th style="text-align:right;">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var t in Model.Tickets)
+    <div class="support-ticket-list">
+        @foreach (var ticket in Model.Tickets)
+        {
+            <a asp-action="Details" asp-route-id="@ticket.Id"
+               class="support-ticket-row @(ticket.UnreadByAdmin ? "support-ticket-row--unread" : "")">
+                <div class="support-user">
+                    @if (!string.IsNullOrWhiteSpace(ticket.ProfileImageUrl))
                     {
-                        var pBadge = t.Priority switch
-                        {
-                            "urgent" => "en-badge--danger",
-                            "high" => "en-badge--warning",
-                            _ => "en-badge--blue"
-                        };
-                        var sBadge = t.Status switch
-                        {
-                            "open" => "en-badge--warning",
-                            "in_progress" => "en-badge--info",
-                            "resolved" => "en-badge--success",
-                            _ => "en-badge--muted"
-                        };
-                        <tr>
-                            <td>
-                                <a asp-action="Details" asp-route-id="@t.Id" class="fw-semibold">@t.Subject</a>
-                                <div style="font-size:12px;color:var(--en-text-muted);">@t.Category</div>
-                            </td>
-                            <td>
-                                <div style="font-size:13px;">@t.StudentName</div>
-                                <div style="font-size:11.5px;color:var(--en-text-muted);">@t.StudentEmail</div>
-                            </td>
-                            <td><span class="en-badge @pBadge">@t.Priority</span></td>
-                            <td><span class="en-badge @sBadge">@t.Status.Replace("_", " ")</span></td>
-                            <td style="font-size:12px;color:var(--en-text-muted);white-space:nowrap;">@IconHelper.TimeAgo(t.UpdatedAt ?? t.CreatedAt)</td>
-                            <td style="text-align:right;">
-                                <a asp-action="Details" asp-route-id="@t.Id" class="en-btn en-btn-soft en-btn-sm">Open</a>
-                            </td>
-                        </tr>
+                        <img src="@ticket.ProfileImageUrl" alt="" />
                     }
-                </tbody>
-            </table>
-        </div>
-    }
-</div>
+                    else
+                    {
+                        <span>@(string.IsNullOrWhiteSpace(ticket.UserName) ? "U" : ticket.UserName[..1].ToUpper())</span>
+                    }
+                </div>
+                <div class="support-ticket-main">
+                    <strong>@ticket.Subject</strong>
+                    <small>@ticket.UserName · @ticket.TicketId · @ticket.Category</small>
+                    <small class="support-last-message">@ticket.LastMessage</small>
+                </div>
+                <div class="support-ticket-meta">
+                    <span class="support-status">@ticket.Status.Replace('_', ' ')</span>
+                    <span>@ticket.Priority</span>
+                    <small>@ticket.UpdatedAt?.ToLocalTime().ToString("MMM d, HH:mm")</small>
+                </div>
+            </a>
+        }
+        @if (!Model.Tickets.Any())
+        {
+            <p class="empty-state">No support tickets match this view.</p>
+        }
+    </div>
+</section>

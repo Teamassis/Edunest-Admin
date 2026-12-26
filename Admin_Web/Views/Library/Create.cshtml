@@ -1,44 +1,58 @@
 ﻿@model EduNestAdmin.Models.LibraryViewModel
+
 @{
-    ViewData["Title"] = "Add Category";
-    ViewData["BreadcrumbParent"] = "Library";
-    ViewData["BreadcrumbParentUrl"] = Url.Action("Index", "Library");
+    ViewData["Title"] = "Add Department";
 }
 
-<div class="en-page-header">
+
+<div class="lf-card lf-head">
     <div>
-        <h2 class="en-page-title">Add Library Category</h2>
-        <p class="en-page-subtitle">Create a new academic department or subject category.</p>
+        <h2>Add Department</h2>
+        <p>Create a new academic department.</p>
     </div>
-    <a asp-action="Index" class="en-btn en-btn-outline en-btn-sm">@IconHelper.Icon("arrow-left", size: 15) Back</a>
+
+    <a asp-action="Index" class="lf-btn ghost">← Back</a>
 </div>
 
-<div class="en-card" style="max-width:640px;">
-    <div class="en-card-body">
-        <form asp-action="Create" method="post">
-            @Html.AntiForgeryToken()
-            <div asp-validation-summary="ModelOnly" class="en-alert en-alert--error"></div>
+<div class="lf-card lf-body">
 
-            <div class="mb-3">
-                <label asp-for="Category" class="en-label">Category / Department Name</label>
-                <input asp-for="Category" class="form-control" placeholder="e.g. Information Technology" />
-                <span asp-validation-for="Category" class="text-danger small"></span>
-            </div>
+    <form asp-action="Create" method="post">
 
-            <div class="mb-4">
-                <label asp-for="Image" class="en-label">Cover Image URL (optional)</label>
-                <input asp-for="Image" class="form-control" placeholder="https://..." />
-                <span asp-validation-for="Image" class="text-danger small"></span>
-            </div>
+        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
-            <div class="d-flex gap-2">
-                <button type="submit" class="en-btn en-btn-primary">Create Category</button>
-                <a asp-action="Index" class="en-btn en-btn-outline">Cancel</a>
-            </div>
-        </form>
-    </div>
+        <div class="lf-field">
+            <label asp-for="Category" class="lf-label">Department Name</label>
+
+            <input asp-for="Category"
+                   class="lf-input"
+                   placeholder="Example: Information Technology" />
+
+            <span asp-validation-for="Category" class="text-danger"></span>
+        </div>
+
+        <div class="lf-field">
+            <label asp-for="Image" class="lf-label">Image URL (optional)</label>
+
+            <input asp-for="Image"
+                   class="lf-input"
+                   placeholder="https://..." />
+
+            <span asp-validation-for="Image" class="text-danger"></span>
+
+            <small class="lf-hint">Leave empty to use no cover image.</small>
+        </div>
+
+        <div class="lf-actions">
+            <button type="submit" class="lf-btn primary">+ Add Department</button>
+            <a asp-action="Index" class="lf-btn ghost">Cancel</a>
+        </div>
+
+    </form>
+
 </div>
 
 @section Scripts {
-    @{ await Html.RenderPartialAsync("_ValidationScriptsPartial"); }
+    @{
+        await Html.RenderPartialAsync("_ValidationScriptsPartial");
+    }
 }

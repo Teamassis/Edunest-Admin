@@ -1,297 +1,228 @@
-﻿@using System.Security.Claims
-@{
-    var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
-    var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
+﻿@{
+    // Current controller name, used to highlight the matching sidebar link
+    var currentController =
+        ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
 
     string Active(string controllerName) =>
         string.Equals(currentController, controllerName, StringComparison.OrdinalIgnoreCase)
             ? "active"
             : "";
-
-    var adminName = User.FindFirstValue(ClaimTypes.Name) ?? "Administrator";
-    var adminEmail = User.FindFirstValue(ClaimTypes.Email) ?? "";
-    var adminRole = User.FindFirstValue(ClaimTypes.Role) ?? "";
-    var isSuperAdmin = User.IsInRole(AdminRoles.SuperAdmin);
-    var roleLabel = AdminRoles.DisplayName(adminRole);
-
-    var pendingReports = ViewData["NavPendingReports"] as int? ?? 0;
-    var openTickets = ViewData["NavOpenTickets"] as int? ?? 0;
-    var maintenanceEnabled = ViewData["MaintenanceBannerEnabled"] as bool? ?? false;
-    var maintenanceText = ViewData["MaintenanceBannerText"] as string ?? "";
-    var pageTitle = ViewData["Title"]?.ToString() ?? "Dashboard";
-    var breadcrumbParent = ViewData["BreadcrumbParent"]?.ToString();
-    var breadcrumbParentUrl = ViewData["BreadcrumbParentUrl"]?.ToString();
 }
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@pageTitle — EduNest Admin</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <title>@ViewData["Title"] - Admin_Web</title>
+    <script type="importmap"></script>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="~/css/edunest.css" asp-append-version="true" />
-    @await RenderSectionAsync("Styles", required: false)
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/Admin_Web.styles.css" asp-append-version="true" />
+    <style>
+        .sidebar-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 20px;
+            height: 20px;
+            flex-shrink: 0;
+        }
+    </style>
 </head>
 <body>
-    <div class="en-app" id="enApp">
-        <div class="en-sidebar-backdrop" id="sidebarBackdrop"></div>
 
-        <!-- ============ SIDEBAR ============ -->
-        <aside class="en-sidebar" aria-label="Main navigation">
-            <a asp-controller="Dashboard" asp-action="Index" class="en-sidebar-brand">
-                @IconHelper.BrandMark(34)
-                <div class="en-sidebar-brand-text">
-                    <span class="en-brand-name">EduNest</span>
-                    <span class="en-brand-sub">Admin Portal</span>
-                </div>
+    <header class="sidebar">
+
+        <div class="sidebar-brand">
+            <img src="~/images/edunestlogo.png" alt="EduNest Logo" />
+
+            <div>
+                <strong>EduNest</strong>
+                <small>Admin Dashboard</small>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+
+            <a asp-controller="Dashboard"
+               asp-action="Index"
+               class="sidebar-link @Active("Dashboard")">
+                <span class="sidebar-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                        <rect x="13" y="3" width="8" height="5" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                        <rect x="13" y="10" width="8" height="11" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                        <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                    </svg>
+                </span>
+                <span>Dashboard</span>
             </a>
 
-            <div class="en-sidebar-scroll">
-                <div class="en-nav-group-label">Platform</div>
-
-                <a asp-controller="Dashboard" asp-action="Index"
-                   class="en-nav-link @Active("Dashboard")" data-en-tooltip="Dashboard">
-                    @IconHelper.Icon("dashboard")
-                    <span class="en-nav-label">Dashboard</span>
-                </a>
-
-                <a asp-controller="Users" asp-action="Index"
-                   class="en-nav-link @Active("Users")" data-en-tooltip="Users">
-                    @IconHelper.Icon("users")
-                    <span class="en-nav-label">Users</span>
-                </a>
-
-                <a asp-controller="Posts" asp-action="Index"
-                   class="en-nav-link @Active("Posts")" data-en-tooltip="Posts & Comments">
-                    @IconHelper.Icon("posts")
-                    <span class="en-nav-label">Posts &amp; Comments</span>
-                </a>
-
-                <a asp-controller="Reports" asp-action="Index"
-                   class="en-nav-link @Active("Reports")" data-en-tooltip="Reports">
-                    @IconHelper.Icon("reports")
-                    <span class="en-nav-label">Reports</span>
-                    @if (pendingReports > 0)
-                    {
-                        <span class="en-nav-badge en-nav-badge--danger">@pendingReports</span>
-                    }
-                </a>
-
-                <a asp-controller="Library" asp-action="Index"
-                   class="en-nav-link @Active("Library")" data-en-tooltip="Library">
-                    @IconHelper.Icon("library")
-                    <span class="en-nav-label">Library</span>
-                </a>
-
-                <a asp-controller="Faq" asp-action="Index"
-                   class="en-nav-link @Active("Faq")" data-en-tooltip="FAQs">
-                    @IconHelper.Icon("faq")
-                    <span class="en-nav-label">FAQs</span>
-                </a>
-
-                <a asp-controller="Notifications" asp-action="Index"
-                   class="en-nav-link @Active("Notifications")" data-en-tooltip="Notifications">
-                    @IconHelper.Icon("notifications")
-                    <span class="en-nav-label">Notifications</span>
-                </a>
-
-                <a asp-controller="Support" asp-action="Index"
-                   class="en-nav-link @Active("Support")" data-en-tooltip="User Support">
-                    @IconHelper.Icon("support")
-                    <span class="en-nav-label">User Support</span>
-                    @if (openTickets > 0)
-                    {
-                        <span class="en-nav-badge en-nav-badge--warn">@openTickets</span>
-                    }
-                </a>
-
-                <a asp-controller="Todo" asp-action="Index"
-                   class="en-nav-link @Active("Todo")" data-en-tooltip="Todo Analytics">
-                    @IconHelper.Icon("todo")
-                    <span class="en-nav-label">Todo Analytics</span>
-                </a>
-
-                @if (isSuperAdmin)
-                {
-                    <div class="en-nav-divider"></div>
-                    <div class="en-nav-group-label">Administration</div>
-
-                    <a asp-controller="AdminManagement" asp-action="Index"
-                       class="en-nav-link @Active("AdminManagement")" data-en-tooltip="Admin Management">
-                        @IconHelper.Icon("admins")
-                        <span class="en-nav-label">Admin Management</span>
-                    </a>
-
-                    <a asp-controller="Settings" asp-action="Index"
-                       class="en-nav-link @Active("Settings")" data-en-tooltip="System Settings">
-                        @IconHelper.Icon("settings")
-                        <span class="en-nav-label">System Settings</span>
-                    </a>
-
-                    <a asp-controller="AuditLogs" asp-action="Index"
-                       class="en-nav-link @Active("AuditLogs")" data-en-tooltip="Audit Logs">
-                        @IconHelper.Icon("audit")
-                        <span class="en-nav-label">Audit Logs</span>
-                    </a>
-                }
-
-                <div class="en-nav-divider"></div>
-                <div class="en-nav-group-label">Account</div>
-
-                <a asp-controller="Profile" asp-action="Index"
-                   class="en-nav-link @Active("Profile")" data-en-tooltip="My Profile">
-                    @IconHelper.Icon("profile")
-                    <span class="en-nav-label">My Profile</span>
-                </a>
-            </div>
-
-            <div class="en-sidebar-footer">
-                <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
-                    @Html.AntiForgeryToken()
-                    <button type="submit" class="en-nav-link en-nav-danger" data-en-tooltip="Sign Out">
-                        @IconHelper.Icon("logout")
-                        <span class="en-nav-label">Sign Out</span>
-                    </button>
-                </form>
-            </div>
-        </aside>
-
-        <!-- ============ MAIN SHELL ============ -->
-        <div class="en-main-shell">
-            <header class="en-topbar">
-                <div class="en-topbar-left">
-                    <button type="button" id="sidebarToggle" class="en-icon-btn" aria-label="Toggle sidebar">
-                        @IconHelper.Icon("menu", size: 18)
-                    </button>
-                    <div class="en-topbar-heading">
-                        <nav class="en-breadcrumb" aria-label="Breadcrumb">
-                            <a asp-controller="Dashboard" asp-action="Index">EduNest</a>
-                            @if (!string.IsNullOrWhiteSpace(breadcrumbParent))
-                            {
-                                <span>/</span>
-                                @if (!string.IsNullOrWhiteSpace(breadcrumbParentUrl))
-                                {
-                                    <a href="@breadcrumbParentUrl">@breadcrumbParent</a>
-                                }
-                                else
-                                {
-                                    <span>@breadcrumbParent</span>
-                                }
-                            }
-                            @if (!string.Equals(pageTitle, "Dashboard", StringComparison.OrdinalIgnoreCase))
-                            {
-                                <span>/</span>
-                                <span>@pageTitle</span>
-                            }
-                        </nav>
-                        <h1 class="en-topbar-title">@pageTitle</h1>
-                    </div>
-                </div>
-
-                <div class="en-topbar-right">
-                    <a asp-controller="Reports" asp-action="Index" class="en-icon-btn" title="Pending reports &amp; notifications">
-                        @IconHelper.Icon("bell", size: 18)
-                        @if (pendingReports + openTickets > 0)
-                        {
-                            <span class="en-notif-dot" aria-label="@(pendingReports + openTickets) pending items"></span>
-                        }
-                    </a>
-
-                    <div class="dropdown">
-                        <button type="button" class="en-profile-btn" data-bs-toggle="dropdown" aria-expanded="false">
-                            <span class="en-avatar">@IconHelper.Initials(adminName)</span>
-                            <span class="en-profile-meta">
-                                <span class="en-profile-name">@adminName</span>
-                                <span class="en-role-chip @(isSuperAdmin ? "en-role-chip--super" : "en-role-chip--admin")">@roleLabel</span>
-                            </span>
-                            @IconHelper.Icon("chevron-down", size: 15)
-                        </button>
-                        <ul class="dropdown-menu dropdown-menu-end en-dropdown-menu">
-                            <li class="px-3 py-2 border-bottom mb-1" style="border-color: var(--en-divider) !important;">
-                                <div class="fw-semibold" style="font-size:13px;color:var(--en-slate);">@adminName</div>
-                                <div class="text-truncate" style="font-size:11.5px;color:var(--en-text-muted);">@adminEmail</div>
-                                <span class="en-badge @(isSuperAdmin ? "en-badge--navy" : "en-badge--blue") mt-1">@roleLabel</span>
-                            </li>
-                            <li>
-                                <a class="dropdown-item" asp-controller="Profile" asp-action="Index">
-                                    @IconHelper.Icon("profile", size: 16)
-                                    <span>My Profile</span>
-                                </a>
-                            </li>
-                            @if (isSuperAdmin)
-                            {
-                                <li>
-                                    <a class="dropdown-item" asp-controller="AdminManagement" asp-action="Index">
-                                        @IconHelper.Icon("admins", size: 16)
-                                        <span>Admin Management</span>
-                                    </a>
-                                </li>
-                                <li>
-                                    <a class="dropdown-item" asp-controller="Settings" asp-action="Index">
-                                        @IconHelper.Icon("settings", size: 16)
-                                        <span>System Settings</span>
-                                    </a>
-                                </li>
-                            }
-                            <li><hr class="dropdown-divider my-1" style="border-color:var(--en-divider);" /></li>
-                            <li>
-                                <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
-                                    @Html.AntiForgeryToken()
-                                    <button type="submit" class="dropdown-item text-danger w-100 border-0 bg-transparent">
-                                        @IconHelper.Icon("logout", size: 16)
-                                        <span>Sign Out</span>
-                                    </button>
-                                </form>
-                            </li>
-                        </ul>
-                    </div>
-                </div>
-            </header>
-
-            @if (maintenanceEnabled && !string.IsNullOrWhiteSpace(maintenanceText))
+            @if (User.IsInRole("admin"))
             {
-                <div class="en-maintenance-banner" role="status">
-                    @IconHelper.Icon("alert-triangle", size: 16)
-                    <span><strong>Notice:</strong> @maintenanceText</span>
-                </div>
+                <a asp-controller="Users"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Users")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="9" cy="7" r="3.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M3 19.5c0-2.8 2.7-4.5 6-4.5s6 1.7 6 4.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <path d="M16.5 6.5a3 3 0 0 1 0 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <path d="M18 15.2c2 .5 3.5 1.8 3.5 4.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>Users</span>
+                </a>
+
+                <a asp-controller="Library"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Library")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v16H6.5a2.5 2.5 0 0 0-2.5 2.5Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M8 7h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>Library</span>
+                </a>
+
+                <a asp-controller="Todo"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Todo")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <rect x="4" y="4" width="16" height="17" rx="3" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M9 2.5h6a1 1 0 0 1 1 1V5H8V3.5a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" />
+                            <path d="m8.5 12.5 2.3 2.3 4.7-4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <span>To Do List</span>
+                </a>
+
+                <a asp-controller="Chat"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Chat")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 6a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H9l-5 4V6Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M9 18h7l4 3v-9a2 2 0 0 0-1-1.73" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <span>Chat Management</span>
+                </a>
+
+                <a asp-controller="Reports"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Reports")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M12 2.5 20 6v5.8c0 4.8-3.4 8.7-8 9.7-4.6-1-8-4.9-8-9.7V6l8-3.5Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M12 8.5v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                            <circle cx="12" cy="16" r="1" fill="currentColor" />
+                        </svg>
+                    </span>
+                    <span>Report from user</span>
+                </a>
+
+                <a asp-controller="Faq"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Faq")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="9.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2.2-2.5 3.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <circle cx="12" cy="17" r="1" fill="currentColor" />
+                        </svg>
+                    </span>
+                    <span>FAQ &amp; Access Control</span>
+                </a>
+
+                <a asp-controller="Support"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Support")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 13a8 8 0 0 1 16 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <rect x="3" y="13" width="4" height="6" rx="2" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" />
+                            <rect x="17" y="13" width="4" height="6" rx="2" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M19 19a3 3 0 0 1-3 3h-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>User Support</span>
+                </a>
             }
 
-            <main role="main" class="en-content">
-                @RenderBody()
-            </main>
+            @if (User.IsInRole("super_admin"))
+            {
+                <a asp-controller="Admins"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Admins")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="10" cy="7.5" r="3.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M3.5 20c0-3 2.9-4.8 6.5-4.8 1.5 0 2.9.3 4 .9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                            <path d="m17.5 13 3 1.3v2.4c0 2-1.3 3.6-3 4.3-1.7-.7-3-2.3-3-4.3v-2.4l3-1.3Z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <span>Admin Management</span>
+                </a>
 
-            <footer class="en-footer">
-                <span>EduNest Administrator Portal &middot; Project <code>edunestapp-40732</code></span>
-                <span>Build Bright University &middot; EduNest Platform</span>
-            </footer>
-        </div>
-    </div>
+                <a asp-controller="SystemSettings"
+                   asp-action="Index"
+                   class="sidebar-link @Active("SystemSettings")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="3.2" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.8" />
+                            <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1Z" stroke="currentColor" stroke-width="1.7" />
+                        </svg>
+                    </span>
+                    <span>System Settings</span>
+                </a>
 
-    <!-- Reusable Confirmation Modal -->
-    <div class="modal fade" id="enConfirmModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-sm" style="max-width:420px;">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="enConfirmTitle">Confirm Action</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <p class="mb-0" id="enConfirmMessage" style="font-size:13.5px;color:var(--en-text-secondary);"></p>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="en-btn en-btn-outline en-btn-sm" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="en-btn en-btn-danger en-btn-sm" id="enConfirmOkBtn">Confirm</button>
-                </div>
-            </div>
+                <a asp-controller="Audit"
+                   asp-action="Index"
+                   class="sidebar-link @Active("Audit")">
+                    <span class="sidebar-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M6 3h8l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M14 3v5h5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                            <path d="M8 12h8M8 16h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                        </svg>
+                    </span>
+                    <span>Audit Logs</span>
+                </a>
+            }
+
+        </nav>
+
+        <div class="sidebar-bottom">
+            <a asp-controller="Account"
+               asp-action="Logout"
+               class="sidebar-link logout-link">
+                <span class="sidebar-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                        <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        <path d="M16 16l4-4-4-4M20 12H9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </span>
+                <span>Log out</span>
+            </a>
         </div>
+
+    </header>
+
+    <div class="main-wrapper">
+        <main role="main" class="main-content">
+            @RenderBody()
+        </main>
     </div>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="~/js/edunest.js" asp-append-version="true"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+
     @await RenderSectionAsync("Scripts", required: false)
+
 </body>
 </html>

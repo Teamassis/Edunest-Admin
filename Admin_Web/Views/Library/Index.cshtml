@@ -1,82 +1,314 @@
 ﻿@model List<EduNestAdmin.Models.LibraryViewModel>
+@using System.Globalization
+
 @{
-    ViewData["Title"] = "Library";
+    ViewData["Title"] = "Academic Departments";
+
     var lessonCounts = ViewBag.LessonCounts as Dictionary<string, int> ?? new Dictionary<string, int>();
+    var latestDates = ViewBag.LatestDates as Dictionary<string, DateTime?> ?? new Dictionary<string, DateTime?>();
+    string? firstLibraryId = ViewBag.FirstLibraryId as string;
+
+    int totalDepts = Model?.Count ?? 0;
+    int totalDocs = Model?.Sum(x => (!string.IsNullOrWhiteSpace(x.Id) && lessonCounts.TryGetValue(x.Id, out var c)) ? c : 0) ?? 0;
+    int activeCount = ViewBag.ActiveCount ?? 0;
+
+    var accentColors = new[]
+    {
+        "#4f46e5", // Indigo
+        "#e11d48", // Crimson
+        "#059669", // Emerald
+        "#0284c7", // Sky Blue
+        "#7c3aed", // Violet
+        "#d97706"  // Amber
+    };
 
     string MakeCode(string? name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return "LIB";
-        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var code = words.Length > 1
-            ? string.Concat(words.Take(3).Select(w => w[0]))
-            : words[0][..Math.Min(3, words[0].Length)];
-        return code.ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(name)) return "?";
+
+        var stopWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "faculty", "of", "and", "the", "in", "for", "&"
+        };
+
+        var allWords = name.Split(new[] { ' ', ',', '-' }, StringSplitOptions.RemoveEmptyEntries);
+        var meaningful = allWords.Where(w => !stopWords.Contains(w)).ToArray();
+        var words = meaningful.Length > 0 ? meaningful : allWords;
+
+        if (words.Length > 1)
+        {
+            var initials = words.Take(3).Select(w =>
+            {
+                var e = StringInfo.GetTextElementEnumerator(w);
+                return e.MoveNext() ? e.GetTextElement() : "";
+            });
+            return string.Concat(initials).ToUpperInvariant();
+        }
+
+        var si = new StringInfo(words[0]);
+        return si.SubstringByTextElements(0, Math.Min(3, si.LengthInTextElements)).ToUpperInvariant();
     }
+
+    var deptActivityList = (Model ?? new List<EduNestAdmin.Models.LibraryViewModel>())
+        .Select(d => new
+        {
+            Id = d.Id ?? "",
+            Category = d.Category ?? "",
+            Code = MakeCode(d.Category),
+            Count = (!string.IsNullOrWhiteSpace(d.Id) && lessonCounts.TryGetValue(d.Id, out var c)) ? c : 0
+        })
+        .OrderByDescending(x => x.Count)
+        .ThenBy(x => x.Category, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    int maxDeptCount = Math.Max(1, deptActivityList.Select(x => x.Count).DefaultIfEmpty(0).Max());
 }
 
-<div class="en-page-header">
-    <div>
-        <h2 class="en-page-title">Library Categories</h2>
-        <p class="en-page-subtitle">Organize academic departments and manage their lessons in Firestore (<code>library/{subjectId}/Lessons</code>).</p>
+<!-- ============ HEADER + ADD BUTTON ============ -->
+<div class="dept3-header">
+    <div class="dept3-title-block">
+        <h2>Academic Departments</h2>
+        <p>Manage university faculties, study repositories, and course materials.</p>
     </div>
-    <a asp-action="Create" class="en-btn en-btn-primary en-btn-sm">
-        @IconHelper.Icon("plus", size: 15)
-        <span>Add Category</span>
-    </a>
+
+    <a asp-action="Create" class="dept3-add-btn dept3-add-btn-purple">+ Add Department</a>
 </div>
 
+<!-- ============ TOOLBAR: FILTER + SORT ============ -->
+<div class="dept3-toolbar">
+    <div>
+        <button type="button" id="deptResetInsightsBtn" class="btn-reset-filters" style="display:none;">
+            ✕ Reset insight filter
+        </button>
+    </div>
+
+    <div class="dept3-controls">
+        <select id="deptStatusFilter" class="dept3-select">
+            <option value="all">All Faculties</option>
+            <option value="active">Active Only</option>
+            <option value="empty">Empty Only</option>
+        </select>
+
+        <select id="deptSortSelect" class="dept3-select">
+            <option value="name">Sort: A – Z</option>
+            <option value="docs">Most Documents</option>
+            <option value="recent">Recently Updated</option>
+        </select>
+    </div>
+</div>
+
+<!-- ============ TOP BAR: LIBRARY INSIGHTS ============ -->
+<div class="dept3-insights-topbar">
+    <div class="dept3-topbar-left">
+        <div class="insights-head-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" />
+            </svg>
+        </div>
+        <div class="dept3-topbar-titles">
+            <div class="insights-title">Library Insights</div>
+            <div class="insights-sub">Department Repository Activity</div>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(firstLibraryId))
+        {
+            <a asp-action="Lessons" asp-route-subjectId="@firstLibraryId" class="dept3-topbar-view-btn">
+                View All Documents &rarr;
+            </a>
+        }
+    </div>
+
+    <div class="dept3-topbar-right">
+        <div class="dept3-topbar-kpis">
+            <span class="dept3-topbar-kpi">Total Faculties: <strong>@totalDepts</strong></span>
+            <span class="dept3-topbar-kpi">Total Documents: <strong>@totalDocs</strong></span>
+            <span class="dept3-topbar-kpi">Active Faculties: <strong>@activeCount</strong></span>
+        </div>
+
+        <div class="dept3-topbar-list" id="insightDeptList">
+            @if (deptActivityList.Any())
+            {
+                @foreach (var d in deptActivityList)
+                {
+                    var sharePct = totalDocs == 0 ? 0 : (int)Math.Round(d.Count * 100.0 / totalDocs);
+                    var barPct = d.Count == 0 ? 0 : Math.Max(10, (int)Math.Round(d.Count * 100.0 / maxDeptCount));
+
+                    <button type="button" class="dept3-topbar-item" data-dept-id="@d.Id">
+                        <div class="dept3-topbar-item-name" title="@d.Category (@d.Code)">
+                            @d.Category (@d.Code):
+                        </div>
+                        <div class="dept3-topbar-item-docs">
+                            @d.Count Doc@(d.Count == 1 ? "" : "s")
+                        </div>
+                        <div class="dept3-topbar-item-bar-row">
+                            <div class="insight-gen-track dept3-topbar-track">
+                                <div class="insight-gen-fill" style="width:@(barPct)%;"></div>
+                            </div>
+                            @if (d.Count > 0)
+                            {
+                                <span class="dept3-topbar-pct">@(sharePct)%</span>
+                            }
+                        </div>
+                    </button>
+                }
+            }
+            else
+            {
+                <div class="insight-empty">No departments yet</div>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- ============ DEPARTMENT CARDS (3 per row, NO left colored border, NO document amount) ============ -->
 @if (Model == null || !Model.Any())
 {
-    <div class="en-card">
-        <div class="en-empty">
-            <div class="en-empty-icon">@IconHelper.Icon("library", size: 26)</div>
-            <h4>No library categories yet</h4>
-            <p>Create your first academic department or subject category to begin uploading lessons.</p>
-            <a asp-action="Create" class="en-btn en-btn-primary en-btn-sm">+ Add Category</a>
-        </div>
+    <div class="lib-card lib-empty">
+        <div class="big">📚</div>
+        <h5 class="mt-3">No departments found</h5>
+        <p>Add your first faculty or department to get started.</p>
+        <a asp-action="Create" class="dept3-add-btn dept3-add-btn-purple">+ Add Department</a>
     </div>
 }
 else
 {
-    <div class="en-dept-grid">
-        @foreach (var item in Model)
+    <div class="dept3-grid" id="deptGrid">
+        @for (int i = 0; i < Model.Count; i++)
         {
-            var count = lessonCounts.TryGetValue(item.Id, out var c) ? c : 0;
-            <div class="en-dept-card">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div class="d-flex align-items-center gap-2">
-                        @if (!string.IsNullOrWhiteSpace(item.Image))
-                        {
-                            <img src="@item.Image" alt="@item.Category" style="width:36px;height:36px;border-radius:8px;object-fit:cover;border:1px solid var(--en-divider);" />
-                        }
-                        <span class="en-badge en-badge--blue">@MakeCode(item.Category)</span>
+            var item = Model[i];
+            var id = item.Id ?? "";
+            var count = lessonCounts.TryGetValue(id, out var c) ? c : 0;
+            var latestDt = latestDates.TryGetValue(id, out var dt) ? dt : null;
+            var latestTicks = latestDt?.Ticks ?? 0;
+
+            var accent = accentColors[i % accentColors.Length];
+            var code = MakeCode(item.Category);
+            var isActive = count > 0;
+
+            <div class="dept3-card dept3-card-clean"
+                 data-id="@id"
+                 data-name="@((item.Category ?? "").ToLowerInvariant())"
+                 data-status="@(isActive ? "active" : "empty")"
+                 data-docs="@count"
+                 data-updated="@latestTicks">
+
+                <div class="dept3-card-top">
+                    <div class="dept3-card-left">
+                        <div class="dept3-icon-box" style="background:@(accent)14;">
+                            @if (!string.IsNullOrWhiteSpace(item.Image))
+                            {
+                                <img src="@item.Image" alt="@item.Category" class="dept3-icon-img" />
+                            }
+                            else
+                            {
+                                <span style="font-size:21px;">🏛️</span>
+                            }
+                        </div>
+
+                        <span class="dept3-code" style="background:@(accent)16; color:@accent;">@code</span>
+
+                        <span class="dept3-count-pill @(isActive ? "active" : "empty")">
+                            @(isActive ? "Active" : "Empty")
+                        </span>
                     </div>
-                    <div class="d-flex gap-1">
-                        <a asp-action="Edit" asp-route-id="@item.Id" class="en-btn en-btn-outline en-btn-sm py-1 px-2" title="Edit category">
-                            @IconHelper.Icon("edit", size: 14)
+
+                    <div class="lib-actions">
+                        <a asp-action="Edit"
+                           asp-route-id="@item.Id"
+                           class="lib-icon edit"
+                           title="Edit">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
                         </a>
-                        <form asp-action="Delete" asp-route-id="@item.Id" method="post" class="d-inline"
-                              data-confirm="Delete category '@item.Category' from Firestore?"
-                              data-confirm-title="Delete Category"
-                              data-confirm-btn="Delete">
+
+                        <form asp-action="Delete"
+                              asp-route-id="@item.Id"
+                              method="post"
+                              class="d-inline"
+                              onsubmit="return confirm('Delete this department?');">
                             @Html.AntiForgeryToken()
-                            <button type="submit" class="en-btn en-btn-danger-soft en-btn-sm py-1 px-2" title="Delete category">
-                                @IconHelper.Icon("trash", size: 14)
+                            <button type="submit" class="lib-icon danger" title="Delete">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                </svg>
                             </button>
                         </form>
                     </div>
                 </div>
 
-                <h3 class="mb-1" style="font-size:17px;font-weight:700;color:var(--en-slate);">@item.Category</h3>
-                <div class="en-mono mb-3" style="font-size:11px;">ID: @item.Id</div>
+                <h3 class="dept3-title">@item.Category</h3>
 
-                <div class="mt-auto pt-3 border-top d-flex justify-content-between align-items-center" style="border-color:var(--en-divider)!important;">
-                    <span class="fw-semibold" style="font-size:13px;color:var(--en-text-secondary);">@count lesson(s)</span>
-                    <a asp-action="Lessons" asp-route-subjectId="@item.Id" class="en-btn en-btn-soft en-btn-sm">
-                        Manage Lessons &rarr;
-                    </a>
+                <!-- Footer: Manage Files only -->
+                <div class="dept3-foot dept3-foot-end">
+                    <a asp-action="Lessons"
+                       asp-route-subjectId="@item.Id"
+                       class="dept3-manage-btn">Manage Files &rarr;</a>
                 </div>
             </div>
         }
     </div>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            const grid = document.getElementById('deptGrid');
+            if (!grid) return;
+
+            const statusFilter = document.getElementById('deptStatusFilter');
+            const sortSelect = document.getElementById('deptSortSelect');
+            const resetInsightsBtn = document.getElementById('deptResetInsightsBtn');
+            const deptRows = document.querySelectorAll('#insightDeptList .dept3-topbar-item');
+            const cards = Array.from(grid.querySelectorAll('.dept3-card'));
+
+            let activeDeptId = '';
+
+            function updateView() {
+                const status = statusFilter?.value || 'all';
+                const sortBy = sortSelect?.value || 'name';
+
+                const sorted = [...cards].sort((a, b) => {
+                    if (sortBy === 'docs') {
+                        return Number(b.dataset.docs) - Number(a.dataset.docs);
+                    }
+                    if (sortBy === 'recent') {
+                        return Number(b.dataset.updated) - Number(a.dataset.updated);
+                    }
+                    return (a.dataset.name || '').localeCompare(b.dataset.name || '');
+                });
+
+                sorted.forEach(card => {
+                    const matchesStatus = status === 'all' || card.dataset.status === status;
+                    const matchesDept = !activeDeptId || card.dataset.id === activeDeptId;
+
+                    card.style.display = (matchesStatus && matchesDept) ? '' : 'none';
+                    grid.appendChild(card);
+                });
+
+                deptRows.forEach(r => {
+                    r.classList.toggle('active', activeDeptId !== '' && r.dataset.deptId === activeDeptId);
+                });
+
+                if (resetInsightsBtn) {
+                    resetInsightsBtn.style.display = activeDeptId ? 'inline-block' : 'none';
+                }
+            }
+
+            deptRows.forEach(row => {
+                row.addEventListener('click', () => {
+                    const id = row.dataset.deptId || '';
+                    activeDeptId = (activeDeptId === id) ? '' : id;
+                    updateView();
+                });
+            });
+
+            resetInsightsBtn?.addEventListener('click', () => {
+                activeDeptId = '';
+                updateView();
+            });
+
+            statusFilter?.addEventListener('change', updateView);
+            sortSelect?.addEventListener('change', updateView);
+        })();
+    </script>
 }

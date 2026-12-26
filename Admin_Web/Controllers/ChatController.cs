@@ -1,23 +1,31 @@
-﻿using EduNestAdmin.Services;
+﻿using EduNestAdmin.Models;
+using EduNestAdmin.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace EduNestAdmin.Controllers
+namespace Admin_Web.Controllers
 {
+    // Chat usage statistics only. No message content is read or shown.
     [Authorize(Roles = "admin,super_admin")]
     public class ChatController : Controller
     {
-        private readonly FirebaseService _firebaseService;
+        private readonly ChatService _chat;
 
-        public ChatController(FirebaseService firebaseService)
+        public ChatController(ChatService chat)
         {
-            _firebaseService = firebaseService;
+            _chat = chat;
         }
 
-        [HttpGet]
-        public async Task<IActionResult> Index()
+        // GET /Chat/Index?tab=rooms&period=30d&q=&type=&status=&sort=&page=1
+        public async Task<IActionResult> Index(
+            string? period, string? q, string? type, string? status,
+            string? sort, string? tab, int page = 1, bool refresh = false)
         {
-            var model = await _firebaseService.GetChatSummaryAsync();
+            ChatViewModel model = await _chat.GetStatsAsync(
+                period, q, type, status, sort, page, refresh);
+
+            model.Tab = tab == "rooms" ? "rooms" : "overview";
+
             return View(model);
         }
     }

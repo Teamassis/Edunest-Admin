@@ -1,0 +1,62 @@
+@{
+    ViewData["Title"] = "Administrator Management";
+    var administrators = (IEnumerable<dynamic>)ViewBag.Administrators;
+}
+
+<div class="page-header">
+    <h1 class="page-title">Administrator Management</h1>
+    <p class="page-subtitle">Create and manage administrator accounts</p>
+</div>
+
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger">@TempData["Error"]</div>
+}
+
+<section class="panel mb-4">
+    <h2>Create Administrator</h2>
+    <form asp-action="Create" method="post" class="support-filter">
+        @Html.AntiForgeryToken()
+        <input type="text" name="name" placeholder="Display name" required />
+        <input type="email" name="email" placeholder="Email" required />
+        <input type="password" name="password" minlength="8" placeholder="Temporary password" required />
+        <select name="role">
+            <option value="admin">Normal Admin</option>
+            <option value="super_admin">Super Admin</option>
+        </select>
+        <button type="submit" class="btn btn-primary">Create</button>
+    </form>
+</section>
+
+<section class="panel">
+    <table class="table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+        @foreach (var admin in administrators)
+        {
+            <tr>
+                <td>@admin.Name</td>
+                <td>@admin.Email</td>
+                <td>@admin.Role</td>
+                <td>@admin.Status</td>
+                <td>
+                    <form asp-action="Update" method="post" class="d-flex gap-2">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="uid" value="@admin.Uid" />
+                        <select name="role" class="form-select form-select-sm">
+                            <option value="admin" selected="@(admin.Role == "admin")">Normal Admin</option>
+                            <option value="super_admin" selected="@(admin.Role == "super_admin")">Super Admin</option>
+                        </select>
+                        <select name="status" class="form-select form-select-sm">
+                            <option value="active" selected="@(admin.Status == "active")">Active</option>
+                            <option value="inactive" selected="@(admin.Status == "inactive")">Inactive</option>
+                            <option value="suspended" selected="@(admin.Status == "suspended")">Suspended</option>
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</section>

@@ -7,3 +7,4 @@ node_modules/
 *.suo
 *.cache
 firebase_key.json
+.DS_Store
