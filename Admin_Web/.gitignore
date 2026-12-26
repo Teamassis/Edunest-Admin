@@ -4,5 +4,3 @@ obj/
 *.user
 *.suo
 *.cache
-Firebase/firebase_key.json
-appsettings.*.local.json
