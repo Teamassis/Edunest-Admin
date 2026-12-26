@@ -1,0 +1,118 @@
+@model EduNestAdmin.Models.SupportTicketViewModel
+@{
+    ViewData["Title"] = Model.Subject;
+    ViewData["BreadcrumbParent"] = "User Support";
+    ViewData["BreadcrumbParentUrl"] = Url.Action("Index", "Support");
+}
+
+@if (TempData["Success"] != null)
+{
+    <div class="en-alert en-alert--success">@IconHelper.Icon("check-circle", size: 17)<span>@TempData["Success"]</span></div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="en-alert en-alert--error">@IconHelper.Icon("alert-triangle", size: 17)<span>@TempData["Error"]</span></div>
+}
+
+<div class="en-page-header">
+    <div>
+        <a asp-action="Index" style="font-size:13px;font-weight:600;color:var(--en-text-secondary);">
+            @IconHelper.Icon("arrow-left", size: 14) Back to Support Desk
+        </a>
+        <h2 class="en-page-title mt-1">@Model.Subject</h2>
+        <p class="en-page-subtitle">Ticket <span class="en-mono">@Model.Id</span> &middot; From @Model.StudentName (@Model.StudentEmail)</p>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="en-card">
+            <div class="en-card-header">
+                <h3 class="en-card-title">Conversation</h3>
+                <span class="en-badge en-badge--blue">@Model.Messages.Count message(s)</span>
+            </div>
+
+            <div class="en-chat-thread">
+                @if (!Model.Messages.Any())
+                {
+                    <div class="text-center py-4" style="color:var(--en-text-muted);font-size:13px;">
+                        @(string.IsNullOrWhiteSpace(Model.LastMessagePreview) ? "No messages recorded yet." : Model.LastMessagePreview)
+                    </div>
+                }
+                else
+                {
+                    @foreach (var m in Model.Messages)
+                    {
+                        var isAdmin = string.Equals(m.SenderRole, "admin", StringComparison.OrdinalIgnoreCase);
+                        <div class="en-bubble @(isAdmin ? "en-bubble--admin" : "en-bubble--student")">
+                            <div class="en-bubble-meta">@m.SenderName &middot; @IconHelper.TimeAgo(m.CreatedAt)</div>
+                            <div style="white-space:pre-wrap;">@m.Body</div>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="en-card-body border-top" style="border-color:var(--en-divider)!important;">
+                <form asp-action="Reply" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.Id" />
+                    <label class="en-label">Reply to Student</label>
+                    <textarea name="replyBody" rows="3" class="form-control mb-3" placeholder="Type your response... A notification will be sent to the student." required></textarea>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <select name="newStatus" class="en-select" style="min-width:170px;">
+                            <option value="">Keep status (@Model.Status)</option>
+                            <option value="in_progress">Set In Progress</option>
+                            <option value="resolved">Set Resolved</option>
+                            <option value="closed">Close Ticket</option>
+                        </select>
+                        <button type="submit" class="en-btn en-btn-primary">
+                            @IconHelper.Icon("send", size: 15)
+                            <span>Send Reply</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="en-card">
+            <div class="en-card-header">
+                <h3 class="en-card-title">Ticket Details</h3>
+            </div>
+            <div class="en-card-body">
+                <form asp-action="UpdateMeta" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.Id" />
+                    <div class="mb-3">
+                        <label class="en-label">Status</label>
+                        <select name="status" class="form-select">
+                            <option value="open" selected="@(Model.Status == "open")">Open</option>
+                            <option value="in_progress" selected="@(Model.Status == "in_progress")">In Progress</option>
+                            <option value="resolved" selected="@(Model.Status == "resolved")">Resolved</option>
+                            <option value="closed" selected="@(Model.Status == "closed")">Closed</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="en-label">Priority</label>
+                        <select name="priority" class="form-select">
+                            <option value="low" selected="@(Model.Priority == "low")">Low</option>
+                            <option value="normal" selected="@(Model.Priority == "normal")">Normal</option>
+                            <option value="high" selected="@(Model.Priority == "high")">High</option>
+                            <option value="urgent" selected="@(Model.Priority == "urgent")">Urgent</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="en-btn en-btn-soft w-100">Update Ticket</button>
+                </form>
+
+                <hr class="my-4" style="border-color:var(--en-divider);" />
+
+                <div class="d-grid gap-2" style="font-size:12.5px;">
+                    <div class="d-flex justify-content-between"><span style="color:var(--en-text-muted);">Category</span><span class="fw-semibold">@Model.Category</span></div>
+                    <div class="d-flex justify-content-between"><span style="color:var(--en-text-muted);">Assigned To</span><span>@(Model.AssignedAdminName ?? "Unassigned")</span></div>
+                    <div class="d-flex justify-content-between"><span style="color:var(--en-text-muted);">Created</span><span>@(Model.CreatedAt?.ToString("MMM d, yyyy") ?? "—")</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

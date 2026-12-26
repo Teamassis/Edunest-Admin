@@ -1,8 +1,32 @@
 ﻿@model EduNestAdmin.Models.ChatViewModel
 @{
-    ViewData["Title"] = "Chat Management";
+    ViewData["Title"] = "Chat Overview";
 }
-<div>
-    <h2>Hello guys!</h2>
+
+<div class="en-page-header">
+    <div>
+        <h2 class="en-page-title">Messaging Overview</h2>
+        <p class="en-page-subtitle">Privacy-respecting summary statistics from Firestore <code>chats</code>. Private messages are never displayed here.</p>
+    </div>
+    <a asp-controller="Support" asp-action="Index" class="en-btn en-btn-primary en-btn-sm">Open User Support Desk</a>
 </div>
 
+<section class="en-kpi-grid">
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Total Conversations</span><span class="en-kpi-icon">@IconHelper.Icon("message-circle", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.TotalConversations</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Direct Chats</span><span class="en-kpi-icon en-kpi-icon--info">@IconHelper.Icon("users", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.DirectChats</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Group Chats</span><span class="en-kpi-icon">@IconHelper.Icon("users", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.GroupChats</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Chat Reports</span><span class="en-kpi-icon @(Model.ChatReportsCount > 0 ? "en-kpi-icon--danger" : "en-kpi-icon--success")">@IconHelper.Icon("reports", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.ChatReportsCount</div>
+        <div class="en-kpi-meta"><a asp-controller="Reports" asp-action="Index" asp-route-targetType="chat">View chat reports &rarr;</a></div>
+    </div>
+</section>

@@ -1,110 +1,329 @@
 ﻿@model EduNestAdmin.Models.DashboardViewModel
 @{
-    ViewData["Title"] = "Dashboard Overview";
+    ViewData["Title"] = "Dashboard";
+    var maxGrowth = Math.Max(1, Model.UserGrowth.DefaultIfEmpty(new MonthlyUserData()).Max(m => m.Count));
 }
 
-<div class="page-header">
-    <h1 class="page-title">Dashboard Overview</h1>
-    <p class="page-subtitle">Real-time metrics, system stats, and analytics</p>
+<div class="en-page-header">
+    <div>
+        <h2 class="en-page-title">Welcome back, @Model.AdminName</h2>
+        <p class="en-page-subtitle">Live overview of EduNest platform metrics from Cloud Firestore.</p>
+    </div>
+    <div class="en-page-actions">
+        <a asp-controller="Notifications" asp-action="Index" class="en-btn en-btn-soft en-btn-sm">
+            @IconHelper.Icon("send", size: 15)
+            <span>Send Announcement</span>
+        </a>
+        <a asp-controller="Library" asp-action="Create" class="en-btn en-btn-primary en-btn-sm">
+            @IconHelper.Icon("plus", size: 15)
+            <span>Add Category</span>
+        </a>
+    </div>
 </div>
 
-<!-- ============ STAT CARDS ============ -->
-<section class="stat-grid">
-
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">Active Users</span>
-            <span class="stat-icon stat-icon--indigo">👥</span>
+<!-- ============ PRIMARY KPI CARDS ============ -->
+<section class="en-kpi-grid">
+    <div class="en-kpi-card">
+        <div class="en-kpi-top">
+            <span class="en-kpi-label">Total Students</span>
+            <span class="en-kpi-icon">@IconHelper.Icon("users", size: 18)</span>
         </div>
-        <div class="stat-value">@Model.ActiveUsers / @Model.TotalUsers</div>
-        <div class="stat-foot stat-foot--positive">↗ +@Model.ActiveUsersGrowthPercent% this month</div>
+        <div class="en-kpi-value">@Model.TotalUsers</div>
+        <div class="en-kpi-meta">
+            @if (Model.SuspendedUsers > 0)
+            {
+                <span style="color:var(--en-error);font-weight:600;">@Model.SuspendedUsers suspended</span>
+                <span> &middot; </span>
+            }
+            <a asp-controller="Users" asp-action="Index">View directory &rarr;</a>
+        </div>
     </div>
 
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">Library Files</span>
-            <span class="stat-icon stat-icon--purple">📊</span>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top">
+            <span class="en-kpi-label">Active Posts</span>
+            <span class="en-kpi-icon en-kpi-icon--info">@IconHelper.Icon("posts", size: 18)</span>
         </div>
-        <div class="stat-value">@Model.TotalLibraryItems PDFs</div>
-        <div class="stat-foot">@Model.DepartmentsTracked Departments Tracked</div>
+        <div class="en-kpi-value">@Model.TotalPosts</div>
+        <div class="en-kpi-meta">@Model.TotalComments comments &middot; <a asp-controller="Posts" asp-action="Index">Moderate &rarr;</a></div>
     </div>
 
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">Open Tickets</span>
-            <span class="stat-icon stat-icon--amber">💬</span>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top">
+            <span class="en-kpi-label">Library Categories</span>
+            <span class="en-kpi-icon">@IconHelper.Icon("library", size: 18)</span>
         </div>
-        <div class="stat-value">@Model.TotalReports Reports</div>
-        <div class="stat-foot stat-foot--warning">Requires Attention</div>
+        <div class="en-kpi-value">@Model.TotalLibraryCategories</div>
+        <div class="en-kpi-meta">@Model.TotalLibraryItems total lessons &middot; <a asp-controller="Library" asp-action="Index">Manage &rarr;</a></div>
     </div>
 
-    <div class="stat-card">
-        <div class="stat-card-top">
-            <span class="stat-label">System Status</span>
-            <span class="stat-icon stat-icon--green">🛡️</span>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top">
+            <span class="en-kpi-label">Reports Awaiting Review</span>
+            <span class="en-kpi-icon @(Model.PendingReports > 0 ? "en-kpi-icon--danger" : "en-kpi-icon--success")">@IconHelper.Icon("reports", size: 18)</span>
         </div>
-        <div class="stat-value stat-value--green">@Model.SystemUptimePercent%</div>
-        <div class="stat-foot stat-foot--positive">All Clusters Online</div>
+        <div class="en-kpi-value">@Model.PendingReports</div>
+        <div class="en-kpi-meta">@Model.TotalReports total &middot; <a asp-controller="Reports" asp-action="Index">Review queue &rarr;</a></div>
+    </div>
+
+    <div class="en-kpi-card">
+        <div class="en-kpi-top">
+            <span class="en-kpi-label">Open Support Tickets</span>
+            <span class="en-kpi-icon @(Model.OpenSupportTickets > 0 ? "en-kpi-icon--warn" : "en-kpi-icon--success")">@IconHelper.Icon("support", size: 18)</span>
+        </div>
+        <div class="en-kpi-value">@Model.OpenSupportTickets</div>
+        <div class="en-kpi-meta">@Model.TotalFaqs published FAQs &middot; <a asp-controller="Support" asp-action="Index">Open desk &rarr;</a></div>
     </div>
 </section>
 
-<!-- ============ LOWER PANELS ============ -->
-<section class="panel-grid">
-
-    <div class="panel">
-        <div class="panel-header">
-            <h2>Department Repository Activity</h2>
-            <a asp-controller="Library" asp-action="Index" class="panel-link">View All Library →</a>
+<!-- ============ SUPER ADMIN SUMMARY STRIP ============ -->
+@if (Model.IsSuperAdmin)
+{
+    <section class="en-card mb-4">
+        <div class="en-card-header">
+            <h3 class="en-card-title">
+                @IconHelper.Icon("admins", size: 17)
+                <span>Administrator Governance</span>
+                <span class="en-badge en-badge--navy">Super Admin</span>
+            </h3>
+            <div class="d-flex gap-2">
+                <a asp-controller="AdminManagement" asp-action="Index" class="en-btn en-btn-soft en-btn-sm">Manage Admins</a>
+                <a asp-controller="AuditLogs" asp-action="Index" class="en-btn en-btn-outline en-btn-sm">Audit Logs</a>
+            </div>
         </div>
+        <div class="en-card-body">
+            <div class="row g-3 text-center text-md-start">
+                <div class="col-6 col-md-3">
+                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Total Administrators</div>
+                    <div style="font-size:24px;font-weight:700;color:var(--en-navy);">@Model.TotalAdmins</div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Active Accounts</div>
+                    <div style="font-size:24px;font-weight:700;color:var(--en-success);">@Model.ActiveAdmins</div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Super Admins</div>
+                    <div style="font-size:24px;font-weight:700;color:var(--en-slate);">@Model.SuperAdminCount</div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div style="font-size:12px;color:var(--en-text-muted);font-weight:600;">Recent Audit Entries</div>
+                    <div style="font-size:24px;font-weight:700;color:var(--en-slate);">@Model.RecentAuditCount</div>
+                </div>
+            </div>
+        </div>
+    </section>
+}
 
-        <div class="activity-list">
-            @foreach (var dept in Model.DepartmentActivity)
+<!-- ============ CHARTS & REPOSITORY ACTIVITY ============ -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-7">
+        <div class="en-card h-100">
+            <div class="en-card-header">
+                <div>
+                    <h3 class="en-card-title">Student Sign-Ups (Last 6 Months)</h3>
+                    <span class="en-card-subtitle">Calculated from Firestore <code>users.createdAt</code> timestamps</span>
+                </div>
+            </div>
+            <div class="en-card-body">
+                @if (Model.UserGrowth.Any())
+                {
+                    <div class="en-bar-chart" role="img" aria-label="Monthly student sign-ups chart">
+                        @foreach (var point in Model.UserGrowth)
+                        {
+                            var heightPct = point.Count > 0 ? Math.Max(6, (int)Math.Round(point.Count * 100.0 / maxGrowth)) : 2;
+                            <div class="en-bar-col" title="@point.Month: @point.Count student(s)">
+                                <span class="en-bar-val">@point.Count</span>
+                                <div class="en-bar-track">
+                                    <div class="en-bar-rect" style="height:@(heightPct)%;"></div>
+                                </div>
+                                <span class="en-bar-lbl">@point.Month</span>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="en-empty py-4">
+                        <div class="en-empty-icon">@IconHelper.Icon("todo", size: 22)</div>
+                        <h4>No timestamped growth data yet</h4>
+                        <p class="mb-0">Student records do not currently include <code>createdAt</code> dates.</p>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="en-card h-100">
+            <div class="en-card-header">
+                <h3 class="en-card-title">Library by Category</h3>
+                <a asp-controller="Library" asp-action="Index" style="font-size:12.5px;font-weight:600;">View All &rarr;</a>
+            </div>
+            <div class="en-card-body">
+                @if (Model.DepartmentActivity.Any())
+                {
+                    <div class="d-grid gap-3">
+                        @foreach (var dept in Model.DepartmentActivity.Take(7))
+                        {
+                            <div>
+                                <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:13px;">
+                                    <a asp-controller="Library" asp-action="Lessons" asp-route-subjectId="@dept.Id" class="fw-semibold text-truncate me-2">
+                                        @dept.Name <span style="color:var(--en-text-muted);font-weight:500;">(@dept.Code)</span>
+                                    </a>
+                                    <span style="font-size:12px;color:var(--en-text-secondary);white-space:nowrap;">@dept.DocumentCount lessons</span>
+                                </div>
+                                <div class="en-progress">
+                                    <div class="en-progress-fill" style="width:@(dept.ProgressPercent)%;"></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="en-empty py-4">
+                        <p class="mb-0">No library categories yet.</p>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ============ RECENT REPORTS, SUPPORT & AUDIT ============ -->
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="en-card h-100">
+            <div class="en-card-header">
+                <h3 class="en-card-title">Recent Reports</h3>
+                <a asp-controller="Reports" asp-action="Index" style="font-size:12.5px;font-weight:600;">View Queue &rarr;</a>
+            </div>
+            @if (Model.RecentReports.Any())
             {
-                <div class="activity-row">
-                    <div class="activity-row-top">
-                        <span class="activity-name">
-                            @dept.Name @(!string.IsNullOrWhiteSpace(dept.Code) ? $"({dept.Code})" : "")
-                        </span>
-                        <span class="activity-count">@dept.DocumentCount Documents</span>
-                    </div>
-                    <div class="progress-track">
-                        <div class="progress-fill" style="width:@dept.ProgressPercent%"></div>
-                    </div>
+                <div class="en-table-wrap">
+                    <table class="en-table">
+                        <thead>
+                            <tr>
+                                <th>Reason</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Submitted</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.RecentReports)
+                            {
+                                var r = row.Report;
+                                var badge = r.Status switch
+                                {
+                                    "pending" => "en-badge--danger",
+                                    "reviewed" => "en-badge--warning",
+                                    "dismissed" => "en-badge--muted",
+                                    _ => "en-badge--success"
+                                };
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold">@r.Reason</div>
+                                        <div style="font-size:11.5px;color:var(--en-text-muted);">@(row.ReporterName ?? r.ReporterId)</div>
+                                    </td>
+                                    <td><span class="en-badge en-badge--blue">@r.TargetType</span></td>
+                                    <td><span class="en-badge @badge">@r.Status</span></td>
+                                    <td style="font-size:12px;color:var(--en-text-muted);white-space:nowrap;">@IconHelper.TimeAgo(r.CreatedAt.ToDateTime())</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
             }
-
-            @if (!Model.DepartmentActivity.Any())
+            else
             {
-                <p class="empty-state">No library activity yet — create a subject to get started.</p>
+                <div class="en-empty py-4">
+                    <p class="mb-0">No user reports submitted yet.</p>
+                </div>
             }
         </div>
     </div>
 
-    <div class="panel">
-        <div class="panel-header">
-            <h2>Quick Administrative Actions</h2>
+    <div class="col-lg-6">
+        <div class="en-card h-100">
+            <div class="en-card-header">
+                <h3 class="en-card-title">Recent Support Tickets</h3>
+                <a asp-controller="Support" asp-action="Index" style="font-size:12.5px;font-weight:600;">Support Desk &rarr;</a>
+            </div>
+            @if (Model.RecentTickets.Any())
+            {
+                <div class="en-table-wrap">
+                    <table class="en-table">
+                        <thead>
+                            <tr>
+                                <th>Subject</th>
+                                <th>Priority</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var t in Model.RecentTickets)
+                            {
+                                var pBadge = t.Priority switch
+                                {
+                                    "urgent" => "en-badge--danger",
+                                    "high" => "en-badge--warning",
+                                    _ => "en-badge--blue"
+                                };
+                                <tr>
+                                    <td>
+                                        <a asp-controller="Support" asp-action="Details" asp-route-id="@t.Id" class="fw-semibold">@t.Subject</a>
+                                        <div style="font-size:11.5px;color:var(--en-text-muted);">@t.StudentName</div>
+                                    </td>
+                                    <td><span class="en-badge @pBadge">@t.Priority</span></td>
+                                    <td><span class="en-badge en-badge--muted">@t.Status.Replace("_", " ")</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="en-empty py-4">
+                    <div class="en-empty-icon">@IconHelper.Icon("support", size: 22)</div>
+                    <h4>No support tickets yet</h4>
+                    <p class="mb-0">Tickets written to Firestore <code>supportTickets</code> will appear here automatically.</p>
+                </div>
+            }
         </div>
-
-        <div class="quick-actions">
-            <a asp-controller="Account" asp-action="Login" class="quick-action">
-                <span class="quick-action-icon quick-action-icon--indigo">👤</span>
-                <span>Add New User</span>
-                <span class="quick-action-arrow">›</span>
-            </a>
-
-            <a asp-controller="Library" asp-action="CreateLesson" class="quick-action">
-                <span class="quick-action-icon quick-action-icon--blue">⬆️</span>
-                <span>Upload Library PDF</span>
-                <span class="quick-action-arrow">›</span>
-            </a>
-
-            <a asp-controller="Library" asp-action="Create" class="quick-action">
-                <span class="quick-action-icon quick-action-icon--purple">🏷️</span>
-                <span>Create Department</span>
-                <span class="quick-action-arrow">›</span>
-            </a>
-        </div>
-
-        <p class="panel-footnote">EduNet Core Engine v4.2 Stable</p>
     </div>
-</section>
+</div>
+
+@if (Model.IsSuperAdmin && Model.RecentActivity.Any())
+{
+    <section class="en-card mt-4">
+        <div class="en-card-header">
+            <h3 class="en-card-title">Recent Administrator Activity</h3>
+            <a asp-controller="AuditLogs" asp-action="Index" style="font-size:12.5px;font-weight:600;">Full Audit Log &rarr;</a>
+        </div>
+        <div class="en-table-wrap">
+            <table class="en-table">
+                <thead>
+                    <tr>
+                        <th>Administrator</th>
+                        <th>Action</th>
+                        <th>Target</th>
+                        <th>Time</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in Model.RecentActivity)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@log.ActorName</td>
+                            <td><span class="en-badge en-badge--blue">@log.Action</span></td>
+                            <td>@log.TargetLabel</td>
+                            <td style="font-size:12px;color:var(--en-text-muted);white-space:nowrap;">@IconHelper.TimeAgo(log.CreatedAt)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}

@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using Google.Cloud.Firestore;
+﻿using Google.Cloud.Firestore;
 using EduNestAdmin.Models;
 
 namespace EduNestAdmin.Services
@@ -9,33 +6,41 @@ namespace EduNestAdmin.Services
     public class ReportFlaggingService
     {
         private readonly FirestoreDb _firestore;
-        private const int ReportThreshold = 5;
+        private readonly FirebaseService _firebaseService;
+        private const int DefaultReportThreshold = 5;
 
         public ReportFlaggingService(FirebaseService firebaseService)
         {
+            _firebaseService = firebaseService;
             _firestore = firebaseService.Firestore;
         }
 
-        /// <summary>
-        /// Call this whenever a user submits a new report from the app.
-        /// The app should include targetAuthorId (the post/comment's
-        /// author uid) whenever targetType is "post" or "comment", so
-        /// no extra lookup is needed later.
-        /// </summary>
+        public async Task<int> GetReportThresholdAsync()
+        {
+            try
+            {
+                var doc = await _firestore.Collection("systemSettings").Document("platform").GetSnapshotAsync();
+                if (doc.Exists && doc.TryGetValue("reportAutoFlagThreshold", out long threshold))
+                {
+                    return (int)Math.Clamp(threshold, 2, 50);
+                }
+            }
+            catch
+            {
+                // Fall back to default threshold if settings document isn't present.
+            }
+            return DefaultReportThreshold;
+        }
+
         public async Task SubmitReportAsync(ReportModel report)
         {
             report.Status = "pending";
             report.CreatedAt = Timestamp.GetCurrentTimestamp();
 
             await _firestore.Collection("reports").AddAsync(report);
-
             await CheckAndFlagAccountAsync(report);
         }
 
-        /// <summary>
-        /// Counts how many DIFFERENT users have reported the same target
-        /// (same targetId + targetType).
-        /// </summary>
         public async Task<int> GetDistinctReporterCountAsync(string targetId, string targetType)
         {
             Query reportsQuery = _firestore.Collection("reports")
@@ -57,31 +62,18 @@ namespace EduNestAdmin.Services
             return distinctReporters.Count;
         }
 
-        /// <summary>
-        /// Auto-flag: once ReportThreshold distinct reporters is reached,
-        /// the related account is moved into "pending" automatically.
-        /// </summary>
         public async Task CheckAndFlagAccountAsync(ReportModel report)
         {
+            int threshold = await GetReportThresholdAsync();
             int reporterCount = await GetDistinctReporterCountAsync(report.TargetId, report.TargetType);
-            if (reporterCount < ReportThreshold)
-                return;
+            if (reporterCount < threshold) return;
 
             string? accountUid = await ResolveAccountUidAsync(report);
-            if (string.IsNullOrEmpty(accountUid))
-                return;
+            if (string.IsNullOrEmpty(accountUid)) return;
 
             await SetAccountStatusAsync(accountUid, "pending");
         }
 
-        /// <summary>
-        /// Finds the account (uid) a report ultimately points to.
-        /// Preference order:
-        /// 1) report.TargetAuthorId, if the app already supplied it (fast, no query)
-        /// 2) targetType "account" -> targetId IS the uid already
-        /// 3) targetType "post"/"comment" without TargetAuthorId -> best-effort
-        ///    fallback lookup (older reports only; see GetContentAuthorUidAsync)
-        /// </summary>
         public async Task<string?> ResolveAccountUidAsync(ReportModel report)
         {
             if (!string.IsNullOrEmpty(report.TargetAuthorId))
@@ -93,35 +85,34 @@ namespace EduNestAdmin.Services
             return await GetContentAuthorUidAsync(report.TargetId, report.TargetType);
         }
 
-        /// <summary>
-        /// Overload for places that only have targetId/targetType on hand
-        /// (no TargetAuthorId available) — e.g. the admin Reports list
-        /// when iterating saved reports.
-        /// </summary>
         public Task<string?> ResolveAccountUidAsync(string targetId, string targetType)
         {
             var stub = new ReportModel { TargetId = targetId, TargetType = targetType };
             return ResolveAccountUidAsync(stub);
         }
 
-        /// <summary>
-        /// Admin manual action: set a user's account status directly to
-        /// "disabled", "warning", or "normal" (also used internally for
-        /// the auto "pending" flag above).
-        /// </summary>
         public async Task SetAccountStatusAsync(string uid, string status)
         {
-            await _firestore.Collection("users").Document(uid)
-                .UpdateAsync("accountStatus", status);
+            var normalized = (status ?? "normal").Trim().ToLowerInvariant();
+            if (normalized == "suspended")
+            {
+                await _firebaseService.SetUserSuspensionAsync(uid, true);
+                return;
+            }
+
+            var updates = new Dictionary<string, object>
+            {
+                { "accountStatus", normalized }
+            };
+
+            if (normalized is "normal" or "active")
+            {
+                updates["isSuspended"] = false;
+            }
+
+            await _firestore.Collection("users").Document(uid).UpdateAsync(updates);
         }
 
-        /// <summary>
-        /// FALLBACK ONLY — used for reports saved before targetAuthorId
-        /// existed. Requires a Firestore Collection Group index on
-        /// "comments"/"id" for the comment branch; if that index is
-        /// missing or still building, this safely returns null instead
-        /// of crashing the whole Reports page.
-        /// </summary>
         private async Task<string?> GetContentAuthorUidAsync(string targetId, string targetType)
         {
             try
@@ -131,9 +122,13 @@ namespace EduNestAdmin.Services
                     DocumentSnapshot postDoc = await _firestore.Collection("posts")
                         .Document(targetId).GetSnapshotAsync();
 
-                    if (postDoc.Exists && postDoc.TryGetValue("authorId", out string postAuthorId))
-                        return postAuthorId;
-
+                    if (postDoc.Exists)
+                    {
+                        if (postDoc.TryGetValue("userId", out string userId) && !string.IsNullOrEmpty(userId))
+                            return userId;
+                        if (postDoc.TryGetValue("authorId", out string postAuthorId) && !string.IsNullOrEmpty(postAuthorId))
+                            return postAuthorId;
+                    }
                     return null;
                 }
 
@@ -146,17 +141,17 @@ namespace EduNestAdmin.Services
                     QuerySnapshot commentSnapshot = await commentQuery.GetSnapshotAsync();
                     foreach (DocumentSnapshot commentDoc in commentSnapshot.Documents)
                     {
-                        if (commentDoc.TryGetValue("authorId", out string commentAuthorId))
+                        if (commentDoc.TryGetValue("userId", out string userId) && !string.IsNullOrEmpty(userId))
+                            return userId;
+                        if (commentDoc.TryGetValue("authorId", out string commentAuthorId) && !string.IsNullOrEmpty(commentAuthorId))
                             return commentAuthorId;
                     }
                 }
 
                 return null;
             }
-            catch (Exception)
+            catch
             {
-                // Missing/building Firestore index, or any other lookup
-                // failure — don't take down the whole page for it.
                 return null;
             }
         }

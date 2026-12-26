@@ -1,138 +1,196 @@
 ﻿@model List<EduNestAdmin.Models.ReportRowViewModel>
 @{
-    ViewData["Title"] = "User Support Reports";
-    int activeCount = Model.Count(r => r.Report.Status == "pending" || r.Report.Status == "reviewed");
-    const int ReportThreshold = 5;
+    ViewData["Title"] = "Reports";
+    int threshold = ViewBag.ReportThreshold is int t ? t : 5;
+    string statusFilter = ViewBag.StatusFilter as string ?? "";
+    string typeFilter = ViewBag.TypeFilter as string ?? "";
+    string search = ViewBag.Search as string ?? "";
 }
 
-<div class="d-flex justify-content-between align-items-start mb-4">
+<div class="en-page-header">
     <div>
-        <h3 class="fw-bold mb-1">User Support Reports & Inquiries</h3>
-        <p class="text-muted mb-0">Manage student and faculty support requests, bug reports, and assistance queries.</p>
+        <h2 class="en-page-title">Reports &amp; Moderation Queue</h2>
+        <p class="en-page-subtitle">Auto-flagging activates at <strong>@threshold</strong> distinct reporter(s) per target.</p>
     </div>
-    <span class="badge rounded-pill bg-danger-subtle text-danger px-3 py-2">
-        @activeCount Active Reports
-    </span>
 </div>
 
-@if (!Model.Any())
+@if (TempData["Success"] != null)
 {
-    <div class="text-center text-muted py-5">No reports yet.</div>
+    <div class="en-alert en-alert--success">@IconHelper.Icon("check-circle", size: 17)<span>@TempData["Success"]</span></div>
 }
 
-@foreach (var row in Model.OrderByDescending(r => r.Report.CreatedAt.ToDateTime()))
-{
-    var report = row.Report;
-
-    string badgeClass = report.Status switch
-    {
-        "pending" => "bg-danger-subtle text-danger",
-        "reviewed" => "bg-warning-subtle text-warning",
-        "dismissed" => "bg-secondary-subtle text-secondary",
-        _ => "bg-success-subtle text-success" // resolved
-    };
-
-    string statusLabel = report.Status switch
-    {
-        "pending" => "Open",
-        "reviewed" => "In Progress",
-        "dismissed" => "Dismissed",
-        _ => "Resolved"
-    };
-
-    string accountBadgeClass = row.AccountStatus switch
-    {
-        "disabled" => "bg-dark text-white",
-        "warning" => "bg-warning-subtle text-warning",
-        "pending" => "bg-danger-subtle text-danger",
-        _ => "bg-light text-muted"
-    };
-
-    <div class="border rounded-3 p-3 mb-3 shadow-sm">
-        <div class="d-flex justify-content-between align-items-center">
-            <div>
-                <div class="mb-1">
-                    <span class="badge rounded-pill @badgeClass">@statusLabel</span>
-
-                    @if (row.ReporterCount >= ReportThreshold)
-                    {
-                        <span class="badge rounded-pill bg-danger ms-1">@row.ReporterCount reports</span>
-                    }
-                    else
-                    {
-                        <span class="badge rounded-pill bg-light text-muted ms-1">@row.ReporterCount report(s)</span>
-                    }
-
-                    <span class="text-muted small ms-2">(@report.TargetType)</span>
-                </div>
-
-                <div class="mb-1">
-                    <span class="fw-medium">@report.Reason</span>
-                    @if (!string.IsNullOrWhiteSpace(report.Description))
-                    {
-                        <span class="text-muted"> — @report.Description</span>
-                    }
-                </div>
-
-                <div class="small mb-1">
-                    <span class="text-muted">Reported by:</span>
-                    <span class="fw-semibold">@report.ReporterId</span>
-                </div>
-
-                <div class="text-muted small">
-                    Submitted on @report.CreatedAt.ToDateTime().ToString("yyyy-MM-dd")
-                </div>
-            </div>
-
-            <div class="d-flex gap-2">
-                <form method="post" asp-action="UpdateStatus" asp-controller="Reports">
-                    <input type="hidden" name="reportId" value="@report.Id" />
-                    <input type="hidden" name="status" value="reviewed" />
-                    <button type="submit" class="btn btn-primary btn-sm">Respond</button>
-                </form>
-                <form method="post" asp-action="UpdateStatus" asp-controller="Reports">
-                    <input type="hidden" name="reportId" value="@report.Id" />
-                    <input type="hidden" name="status" value="resolved" />
-                    <button type="submit" class="btn btn-outline-secondary btn-sm">Resolve</button>
-                </form>
-            </div>
-        </div>
-
-        <hr class="my-2" />
-
-        @if (!string.IsNullOrEmpty(row.AccountUid))
-        {
-            <div class="d-flex justify-content-between align-items-center">
-                <div class="small">
-                    <span class="text-muted">Reported account:</span>
-                    <span class="fw-semibold">@row.AccountUid</span>
-                    <span class="badge rounded-pill @accountBadgeClass ms-2">@row.AccountStatus</span>
-                </div>
-
-                <div class="d-flex gap-2">
-                    <form method="post" asp-action="UpdateAccountStatus" asp-controller="Reports">
-                        <input type="hidden" name="uid" value="@row.AccountUid" />
-                        <input type="hidden" name="status" value="disabled" />
-                        <button type="submit" class="btn btn-dark btn-sm">Disable Account</button>
-                    </form>
-                    <form method="post" asp-action="UpdateAccountStatus" asp-controller="Reports">
-                        <input type="hidden" name="uid" value="@row.AccountUid" />
-                        <input type="hidden" name="status" value="warning" />
-                        <button type="submit" class="btn btn-outline-warning btn-sm">Warning</button>
-                    </form>
-                    <form method="post" asp-action="UpdateAccountStatus" asp-controller="Reports">
-                        <input type="hidden" name="uid" value="@row.AccountUid" />
-                        <input type="hidden" name="status" value="normal" />
-                        <button type="submit" class="btn btn-outline-success btn-sm">Normal</button>
-                    </form>
-                </div>
-            </div>
-        }
-        else
-        {
-            <div class="small text-muted">
-                Reported account: <em>not yet linked (missing targetAuthorId / index still building)</em>
-            </div>
-        }
+<section class="en-kpi-grid">
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Total Reports</span><span class="en-kpi-icon">@IconHelper.Icon("reports", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.TotalReports ?? Model.Count)</div>
     </div>
-}
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Pending Review</span><span class="en-kpi-icon en-kpi-icon--danger">@IconHelper.Icon("clock", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.PendingCount ?? 0)</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">In Review</span><span class="en-kpi-icon en-kpi-icon--warn">@IconHelper.Icon("eye", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.ReviewedCount ?? 0)</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Resolved / Dismissed</span><span class="en-kpi-icon en-kpi-icon--success">@IconHelper.Icon("check-circle", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.ResolvedCount ?? 0)</div>
+    </div>
+</section>
+
+<div class="en-card">
+    <form method="get" class="en-toolbar">
+        <div class="en-toolbar-group">
+            <div class="en-search-box">
+                @IconHelper.Icon("search", size: 16)
+                <input type="text" name="search" value="@search" placeholder="Search reason, reporter, account, or ID..." />
+            </div>
+            <select name="status" class="en-select" onchange="this.form.submit()">
+                <option value="">All Statuses</option>
+                <option value="pending" selected="@(statusFilter == "pending")">Pending</option>
+                <option value="reviewed" selected="@(statusFilter == "reviewed")">Reviewed</option>
+                <option value="resolved" selected="@(statusFilter == "resolved")">Resolved</option>
+                <option value="dismissed" selected="@(statusFilter == "dismissed")">Dismissed</option>
+            </select>
+            <select name="targetType" class="en-select" onchange="this.form.submit()">
+                <option value="">All Types</option>
+                <option value="post" selected="@(typeFilter == "post")">Post</option>
+                <option value="comment" selected="@(typeFilter == "comment")">Comment</option>
+                <option value="account" selected="@(typeFilter == "account")">Account</option>
+                <option value="chat" selected="@(typeFilter == "chat")">Chat</option>
+            </select>
+            <button type="submit" class="en-btn en-btn-soft en-btn-sm">Filter</button>
+            @if (!string.IsNullOrEmpty(search) || !string.IsNullOrEmpty(statusFilter) || !string.IsNullOrEmpty(typeFilter))
+            {
+                <a asp-action="Index" class="en-btn en-btn-outline en-btn-sm">Clear</a>
+            }
+        </div>
+    </form>
+
+    @if (!Model.Any())
+    {
+        <div class="en-empty">
+            <div class="en-empty-icon">@IconHelper.Icon("check-circle", size: 24)</div>
+            <h4>Report queue is clear</h4>
+            <p>No reports match the current filters.</p>
+        </div>
+    }
+    else
+    {
+        <div class="p-3 d-grid gap-3">
+            @foreach (var row in Model)
+            {
+                var r = row.Report;
+                var statusBadge = r.Status switch
+                {
+                    "pending" => "en-badge--danger",
+                    "reviewed" => "en-badge--warning",
+                    "dismissed" => "en-badge--muted",
+                    _ => "en-badge--success"
+                };
+                var accBadge = row.AccountStatus switch
+                {
+                    "disabled" or "suspended" => "en-badge--danger",
+                    "warning" or "pending" => "en-badge--warning",
+                    _ => "en-badge--success"
+                };
+
+                <div class="p-3 rounded-3 bg-white" style="border:1px solid var(--en-divider);">
+                    <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
+                        <div style="flex:1;min-width:240px;">
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+                                <span class="en-badge @statusBadge">@r.Status</span>
+                                <span class="en-badge @(row.ReporterCount >= threshold ? "en-badge--danger" : "en-badge--blue")">
+                                    @row.ReporterCount distinct reporter(s)
+                                </span>
+                                <span class="en-badge en-badge--muted">@r.TargetType</span>
+                                <span style="font-size:12px;color:var(--en-text-muted);">@IconHelper.TimeAgo(r.CreatedAt.ToDateTime())</span>
+                            </div>
+
+                            <div class="fw-bold" style="font-size:14.5px;">@r.Reason</div>
+                            @if (!string.IsNullOrWhiteSpace(r.Description))
+                            {
+                                <div style="font-size:13px;color:var(--en-text-secondary);margin-top:3px;">@r.Description</div>
+                            }
+
+                            <div class="mt-2 d-flex flex-wrap gap-3" style="font-size:12.5px;color:var(--en-text-secondary);">
+                                <span><strong>Reporter:</strong> @(row.ReporterName ?? r.ReporterId)</span>
+                                @if (r.TargetType == "post" && !string.IsNullOrWhiteSpace(r.TargetId))
+                                {
+                                    <a asp-controller="Posts" asp-action="Details" asp-route-id="@r.TargetId" class="fw-semibold">
+                                        Inspect Reported Post &rarr;
+                                    </a>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2 flex-wrap">
+                            <form method="post" asp-action="UpdateStatus" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="reportId" value="@r.Id" />
+                                <input type="hidden" name="status" value="reviewed" />
+                                <button type="submit" class="en-btn en-btn-soft en-btn-sm">Mark Reviewed</button>
+                            </form>
+                            <form method="post" asp-action="UpdateStatus" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="reportId" value="@r.Id" />
+                                <input type="hidden" name="status" value="resolved" />
+                                <button type="submit" class="en-btn en-btn-success-soft en-btn-sm">Resolve</button>
+                            </form>
+                            <form method="post" asp-action="UpdateStatus" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="reportId" value="@r.Id" />
+                                <input type="hidden" name="status" value="dismissed" />
+                                <button type="submit" class="en-btn en-btn-outline en-btn-sm">Dismiss</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="mt-3 pt-3 border-top d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-color:var(--en-divider)!important;">
+                        @if (!string.IsNullOrEmpty(row.AccountUid))
+                        {
+                            <div style="font-size:12.5px;">
+                                <span style="color:var(--en-text-muted);">Target Account:</span>
+                                <a asp-controller="Users" asp-action="Details" asp-route-id="@row.AccountUid" class="fw-semibold ms-1">
+                                    @(row.AccountName ?? row.AccountUid)
+                                </a>
+                                <span class="en-badge @accBadge ms-2">@row.AccountStatus</span>
+                            </div>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <form method="post" asp-action="UpdateAccountStatus" class="d-inline"
+                                      data-confirm="Disable account @(row.AccountName ?? row.AccountUid)?"
+                                      data-confirm-title="Disable Account"
+                                      data-confirm-btn="Disable">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="uid" value="@row.AccountUid" />
+                                    <input type="hidden" name="status" value="disabled" />
+                                    <button type="submit" class="en-btn en-btn-danger-soft en-btn-sm">Disable</button>
+                                </form>
+                                <form method="post" asp-action="UpdateAccountStatus" class="d-inline"
+                                      data-confirm="Issue warning status to @(row.AccountName ?? row.AccountUid)?"
+                                      data-confirm-title="Warn Account"
+                                      data-confirm-btn="Warn"
+                                      data-confirm-danger="0">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="uid" value="@row.AccountUid" />
+                                    <input type="hidden" name="status" value="warning" />
+                                    <button type="submit" class="en-btn en-btn-warning-soft en-btn-sm">Warning</button>
+                                </form>
+                                <form method="post" asp-action="UpdateAccountStatus" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="uid" value="@row.AccountUid" />
+                                    <input type="hidden" name="status" value="active" />
+                                    <button type="submit" class="en-btn en-btn-success-soft en-btn-sm">Restore Active</button>
+                                </form>
+                            </div>
+                        }
+                        else
+                        {
+                            <span style="font-size:12px;color:var(--en-text-muted);">Target account not linked (missing <code>targetAuthorId</code>).</span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>

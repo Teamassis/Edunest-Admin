@@ -1,92 +1,174 @@
-﻿using System.Linq;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
-using Google.Cloud.Firestore;
+﻿using System.Security.Claims;
 using EduNestAdmin.Models;
 using EduNestAdmin.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace EduNestAdmin.Controllers
 {
+    [Authorize(Roles = "admin,super_admin")]
     public class ReportsController : Controller
     {
         private readonly ReportFlaggingService _reportFlaggingService;
         private readonly FirebaseService _firebaseService;
+        private readonly AdminAuthService _adminAuth;
 
-        public ReportsController(ReportFlaggingService reportFlaggingService, FirebaseService firebaseService)
+        public ReportsController(
+            ReportFlaggingService reportFlaggingService,
+            FirebaseService firebaseService,
+            AdminAuthService adminAuth)
         {
             _reportFlaggingService = reportFlaggingService;
             _firebaseService = firebaseService;
+            _adminAuth = adminAuth;
         }
 
-        // GET: /Reports  -> the "User Support Reports & Inquiries" page
-        public async Task<IActionResult> Index()
+        [HttpGet]
+        public async Task<IActionResult> Index(string? status = null, string? targetType = null, string? search = null)
         {
-            QuerySnapshot snapshot = await _firebaseService.Firestore
-                .Collection("reports")
-                .OrderByDescending("createdAt")
-                .GetSnapshotAsync();
+            var reports = await _firebaseService.GetAllReportsAsync();
+            var users = await _firebaseService.GetUsers();
+            var userLookup = users.ToDictionary(u => u.Uid, u => u);
+            var threshold = await _reportFlaggingService.GetReportThresholdAsync();
 
-            var reports = snapshot.Documents
-                .Select(d => d.ConvertTo<ReportModel>())
-                .ToList();
+            var distinctCounts = reports
+                .GroupBy(r => $"{r.TargetType}::{r.TargetId}")
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.ReporterId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Count());
 
-            var rows = new System.Collections.Generic.List<ReportRowViewModel>();
-
+            var rows = new List<ReportRowViewModel>();
             foreach (var report in reports)
             {
-                int reporterCount = await _reportFlaggingService
-                    .GetDistinctReporterCountAsync(report.TargetId, report.TargetType);
+                var key = $"{report.TargetType}::{report.TargetId}";
+                int reporterCount = distinctCounts.GetValueOrDefault(key, 0);
 
-                string? accountUid = await _reportFlaggingService
-                    .ResolveAccountUidAsync(report);
+                string? accountUid = await _reportFlaggingService.ResolveAccountUidAsync(report);
+                userLookup.TryGetValue(report.ReporterId ?? "", out var reporterUser);
 
-                string accountStatus = "normal";
+                UserViewModel? targetUser = null;
                 if (!string.IsNullOrEmpty(accountUid))
                 {
-                    DocumentSnapshot userDoc = await _firebaseService.Firestore
-                        .Collection("users").Document(accountUid).GetSnapshotAsync();
-
-                    if (userDoc.Exists && userDoc.TryGetValue("accountStatus", out string s))
-                        accountStatus = s;
+                    userLookup.TryGetValue(accountUid, out targetUser);
                 }
 
                 rows.Add(new ReportRowViewModel
                 {
                     Report = report,
                     ReporterCount = reporterCount,
+                    ReporterName = reporterUser?.Name,
+                    ReporterEmail = reporterUser?.Email,
                     AccountUid = accountUid,
-                    AccountStatus = accountStatus
+                    AccountName = targetUser?.Name,
+                    AccountEmail = targetUser?.Email,
+                    AccountStatus = targetUser?.EffectiveStatus ?? "active"
                 });
             }
 
-            return View(rows);
+            ViewBag.TotalReports = rows.Count;
+            ViewBag.PendingCount = rows.Count(r => r.Report.Status == "pending");
+            ViewBag.ReviewedCount = rows.Count(r => r.Report.Status == "reviewed");
+            ViewBag.ResolvedCount = rows.Count(r => r.Report.Status is "resolved" or "dismissed");
+            ViewBag.ReportThreshold = threshold;
+            ViewBag.StatusFilter = status ?? "";
+            ViewBag.TypeFilter = targetType ?? "";
+            ViewBag.Search = search ?? "";
+
+            var filtered = rows.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(status))
+                filtered = filtered.Where(r => string.Equals(r.Report.Status, status, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(targetType))
+                filtered = filtered.Where(r => string.Equals(r.Report.TargetType, targetType, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var q = search.Trim().ToLowerInvariant();
+                filtered = filtered.Where(r =>
+                    (r.Report.Reason ?? "").ToLowerInvariant().Contains(q) ||
+                    (r.Report.Description ?? "").ToLowerInvariant().Contains(q) ||
+                    (r.ReporterName ?? "").ToLowerInvariant().Contains(q) ||
+                    (r.AccountName ?? "").ToLowerInvariant().Contains(q) ||
+                    (r.Report.TargetId ?? "").ToLowerInvariant().Contains(q));
+            }
+
+            return View(filtered.ToList());
         }
 
-        // POST: called from the Flutter app when a user reports a post/comment/account
+        // Secured API endpoint for Flutter clients submitting reports with a valid Firebase ID token.
+        [AllowAnonymous]
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] ReportModel report)
         {
+            var authHeader = Request.Headers.Authorization.ToString();
+            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                return Unauthorized(new { error = "Missing Firebase ID token." });
+            }
+
+            var idToken = authHeader["Bearer ".Length..].Trim();
+            try
+            {
+                var decoded = await _firebaseService.Auth.VerifyIdTokenAsync(idToken, checkRevoked: true);
+                report.ReporterId = decoded.Uid;
+            }
+            catch
+            {
+                return Unauthorized(new { error = "Invalid or expired Firebase ID token." });
+            }
+
+            if (report == null || string.IsNullOrWhiteSpace(report.TargetId) || string.IsNullOrWhiteSpace(report.TargetType))
+            {
+                return BadRequest(new { error = "TargetId and TargetType are required." });
+            }
+
             await _reportFlaggingService.SubmitReportAsync(report);
-            return Ok();
+            return Ok(new { ok = true });
         }
 
-        // POST: admin marks a single report as reviewed/resolved
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateStatus(string reportId, string status)
         {
-            await _firebaseService.Firestore.Collection("reports").Document(reportId)
-                .UpdateAsync("status", status);
+            var allowed = new[] { "pending", "reviewed", "resolved", "dismissed" };
+            if (string.IsNullOrWhiteSpace(reportId) || !allowed.Contains((status ?? "").ToLowerInvariant()))
+                return BadRequest();
 
-            return RedirectToAction("Index");
+            await _firebaseService.Firestore.Collection("reports").Document(reportId)
+                .UpdateAsync("status", status.ToLowerInvariant());
+
+            await _adminAuth.WriteAuditLogAsync(
+                User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+                User.FindFirstValue(ClaimTypes.Name) ?? "Admin",
+                action: "REPORT_STATUS_CHANGED",
+                targetType: "report",
+                targetId: reportId,
+                targetLabel: $"Report {reportId}",
+                details: $"Status updated to '{status}'.");
+
+            TempData["Success"] = $"Report marked as {status}.";
+            return RedirectToAction(nameof(Index));
         }
 
-        // POST: admin sets the account's status directly:
-        // "disabled", "warning", or "normal"
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateAccountStatus(string uid, string status)
         {
+            var allowed = new[] { "normal", "active", "warning", "pending", "suspended", "disabled" };
+            if (string.IsNullOrWhiteSpace(uid) || !allowed.Contains((status ?? "").ToLowerInvariant()))
+                return BadRequest();
+
             await _reportFlaggingService.SetAccountStatusAsync(uid, status);
-            return RedirectToAction("Index");
+
+            await _adminAuth.WriteAuditLogAsync(
+                User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
+                User.FindFirstValue(ClaimTypes.Name) ?? "Admin",
+                action: "MODERATION_ACCOUNT_ACTION",
+                targetType: "user",
+                targetId: uid,
+                targetLabel: uid,
+                details: $"Account status changed to '{status}' from Reports queue.");
+
+            TempData["Success"] = $"Account status set to {status}.";
+            return RedirectToAction(nameof(Index));
         }
     }
 }

@@ -1,257 +1,196 @@
 ﻿@model List<EduNestAdmin.Models.UserViewModel>
 @{
     ViewData["Title"] = "Users";
+    var majors = ViewBag.Majors as List<string> ?? new List<string>();
+    var search = ViewBag.Search as string ?? "";
+    var statusFilter = ViewBag.StatusFilter as string ?? "";
+    var majorFilter = ViewBag.MajorFilter as string ?? "";
 }
 
-<style>
-    .um-header h2 {
-        margin: 0;
-        font-size: 22px;
-        font-weight: 700;
-        color: #0f172a;
-    }
-
-    .um-header p {
-        margin: 2px 0 20px;
-        font-size: 13px;
-        color: #64748b;
-    }
-
-    .um-card {
-        background: #fff;
-        border: 1px solid #e2e8f0;
-        border-radius: 16px;
-        margin-bottom: 20px;
-    }
-
-    .um-toolbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 16px 20px;
-        gap: 12px;
-    }
-
-    .um-search {
-        flex: 0 1 380px;
-        padding: 10px 14px;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        background: #f8fafc;
-        font-size: 14px;
-    }
-
-    .um-btn {
-        padding: 9px 16px;
-        border-radius: 10px;
-        font-size: 13px;
-        font-weight: 600;
-        border: none;
-        cursor: pointer;
-    }
-
-    .um-btn-light {
-        background: #f1f5f9;
-        color: #334155;
-    }
-
-    .um-table-head {
-        display: flex;
-        justify-content: space-between;
-        padding: 16px 24px;
-        font-size: 14px;
-        font-weight: 700;
-        color: #0f172a;
-        border-bottom: 1px solid #e2e8f0;
-    }
-
-        .um-table-head span {
-            font-size: 12px;
-            font-weight: 400;
-            color: #94a3b8;
-        }
-
-    table.um-table {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    .um-table th {
-        text-align: left;
-        padding: 14px 24px;
-        font-size: 11px;
-        letter-spacing: .05em;
-        color: #94a3b8;
-        font-weight: 600;
-        text-transform: uppercase;
-    }
-
-    .um-table td {
-        padding: 14px 24px;
-        border-top: 1px solid #f1f5f9;
-        font-size: 14px;
-        color: #334155;
-    }
-
-    .um-user {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-
-    .um-avatar {
-        width: 40px;
-        height: 40px;
-        border-radius: 50%;
-        background: #6366f1;
-        color: #fff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 12px;
-        font-weight: 700;
-        flex-shrink: 0;
-    }
-
-    .um-name {
-        font-weight: 600;
-        color: #0f172a;
-    }
-
-    .um-email {
-        font-size: 12px;
-        color: #94a3b8;
-    }
-
-    .um-pill {
-        display: inline-block;
-        padding: 4px 10px;
-        border-radius: 6px;
-        background: #f1f5f9;
-        font-size: 12px;
-        font-weight: 500;
-    }
-
-    .um-uid {
-        font-family: Consolas, monospace;
-        font-size: 12px;
-        color: #64748b;
-    }
-
-    .um-actions {
-        display: flex;
-        gap: 8px;
-    }
-
-    .um-icon-btn {
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        border: none;
-        background: #f1f5f9;
-        cursor: pointer;
-        font-size: 14px;
-    }
-
-        .um-icon-btn:hover {
-            background: #fee2e2;
-        }
-
-    .um-empty {
-        padding: 40px;
-        text-align: center;
-        color: #94a3b8;
-    }
-</style>
-
-<div class="um-header">
-    <h2>User Management</h2>
-    <p>Manage User Accounts </p>
-</div>
-
-<div class="um-card">
-    <div class="um-toolbar">
-        <input id="userSearch" class="um-search" type="text" placeholder="Search users by name or email..." />
-        <button type="button" class="um-btn um-btn-light" onclick="exportCsv()">Export CSV</button>
+<div class="en-page-header">
+    <div>
+        <h2 class="en-page-title">Student Directory</h2>
+        <p class="en-page-subtitle">Search, review, and manage EduNest student accounts from Cloud Firestore.</p>
+    </div>
+    <div class="en-page-actions">
+        <button type="button" class="en-btn en-btn-outline en-btn-sm" onclick="exportUsersCsv()">
+            @IconHelper.Icon("download", size: 15)
+            <span>Export CSV</span>
+        </button>
     </div>
 </div>
 
-<div class="um-card">
-    <div class="um-table-head">
-        System Users Directory (@Model.Count)
-        <span>Firestore · users collection</span>
+@if (TempData["Success"] != null)
+{
+    <div class="en-alert en-alert--success">@IconHelper.Icon("check-circle", size: 17)<span>@TempData["Success"]</span></div>
+}
+
+<section class="en-kpi-grid">
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Total Students</span><span class="en-kpi-icon">@IconHelper.Icon("users", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.TotalUsers ?? Model.Count)</div>
     </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Active Accounts</span><span class="en-kpi-icon en-kpi-icon--success">@IconHelper.Icon("check-circle", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.ActiveCount ?? 0)</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Suspended</span><span class="en-kpi-icon en-kpi-icon--danger">@IconHelper.Icon("ban", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.SuspendedCount ?? 0)</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Flagged / Warning</span><span class="en-kpi-icon en-kpi-icon--warn">@IconHelper.Icon("alert-triangle", size: 18)</span></div>
+        <div class="en-kpi-value">@(ViewBag.FlaggedCount ?? 0)</div>
+    </div>
+</section>
+
+<div class="en-card">
+    <form method="get" class="en-toolbar">
+        <div class="en-toolbar-group">
+            <div class="en-search-box">
+                @IconHelper.Icon("search", size: 16)
+                <input type="text" name="search" value="@search" placeholder="Search by name, email, major, or UID..." />
+            </div>
+            <select name="status" class="en-select" onchange="this.form.submit()">
+                <option value="">All Statuses</option>
+                <option value="active" selected="@(statusFilter == "active")">Active</option>
+                <option value="suspended" selected="@(statusFilter == "suspended")">Suspended</option>
+                <option value="pending" selected="@(statusFilter == "pending")">Pending Review</option>
+                <option value="warning" selected="@(statusFilter == "warning")">Warning</option>
+                <option value="disabled" selected="@(statusFilter == "disabled")">Disabled</option>
+            </select>
+            @if (majors.Any())
+            {
+                <select name="major" class="en-select" onchange="this.form.submit()">
+                    <option value="">All Majors</option>
+                    @foreach (var m in majors)
+                    {
+                        <option value="@m" selected="@(majorFilter == m)">@m</option>
+                    }
+                </select>
+            }
+            <button type="submit" class="en-btn en-btn-soft en-btn-sm">Filter</button>
+            @if (!string.IsNullOrEmpty(search) || !string.IsNullOrEmpty(statusFilter) || !string.IsNullOrEmpty(majorFilter))
+            {
+                <a asp-action="Index" class="en-btn en-btn-outline en-btn-sm">Clear</a>
+            }
+        </div>
+        <span style="font-size:12px;color:var(--en-text-muted);">Showing @Model.Count student(s)</span>
+    </form>
 
     @if (!Model.Any())
     {
-        <div class="um-empty">No users found.</div>
+        <div class="en-empty">
+            <div class="en-empty-icon">@IconHelper.Icon("users", size: 24)</div>
+            <h4>No students found</h4>
+            <p>Try adjusting your search or filter criteria.</p>
+        </div>
     }
     else
     {
-        <table class="um-table" id="usersTable">
-            <thead>
-                <tr>
-                    <th>User Profile</th>
-                    <th>UID</th>
-                    <th>Followers</th>
-                    <th style="text-align:right">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var u in Model)
-                {
-                    <tr data-search="@((u.Name + " " + u.Email).ToLower())">
-                        <td>
-                            <div class="um-user">
-                                <div class="um-avatar">@u.Initials</div>
-                                <div>
-                                    <div class="um-name">@u.Name</div>
-                                    <div class="um-email">@u.Email</div>
-                                </div>
-                            </div>
-                        </td>
-                        <td><span class="um-uid">@u.Uid</span></td>
-                        <td><span class="um-pill">@u.FollowersCount followers</span></td>
-                        <td>
-                            <div class="um-actions" style="justify-content:flex-end">
-                                <form asp-action="Delete" method="post"
-                                      onsubmit="return confirm('Delete user @u.Name ?');">
-                                    <input type="hidden" name="uid" value="@u.Uid" />
-                                    <button type="submit" class="um-icon-btn" title="Delete">🗑</button>
-                                </form>
-                            </div>
-                        </td>
+        <div class="en-table-wrap">
+            <table class="en-table" id="usersTable">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Major / Year</th>
+                        <th>Status</th>
+                        <th>Followers</th>
+                        <th style="text-align:right;">Actions</th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var u in Model)
+                    {
+                        var stBadge = u.EffectiveStatus switch
+                        {
+                            "suspended" or "disabled" => "en-badge--danger",
+                            "warning" or "pending" => "en-badge--warning",
+                            _ => "en-badge--success"
+                        };
+                        <tr data-name="@u.Name" data-email="@u.Email" data-uid="@u.Uid" data-major="@u.Major" data-status="@u.EffectiveStatus">
+                            <td>
+                                <div class="d-flex align-items-center gap-3">
+                                    @if (!string.IsNullOrWhiteSpace(u.PhotoUrl))
+                                    {
+                                        <img src="@u.PhotoUrl" alt="@u.Name" class="en-avatar" />
+                                    }
+                                    else
+                                    {
+                                        <span class="en-avatar en-avatar--soft">@u.Initials</span>
+                                    }
+                                    <div style="min-width:0;">
+                                        <a asp-action="Details" asp-route-id="@u.Uid" class="fw-semibold d-block text-truncate">@(string.IsNullOrWhiteSpace(u.Name) ? "Unnamed Student" : u.Name)</a>
+                                        <div style="font-size:12px;color:var(--en-text-secondary);" class="text-truncate">@u.Email</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                <div style="font-size:13px;">@(string.IsNullOrWhiteSpace(u.Major) ? "—" : u.Major)</div>
+                                @if (!string.IsNullOrWhiteSpace(u.Year))
+                                {
+                                    <div style="font-size:11.5px;color:var(--en-text-muted);">Year @u.Year</div>
+                                }
+                            </td>
+                            <td><span class="en-badge @stBadge">@u.EffectiveStatus</span></td>
+                            <td><span class="en-badge en-badge--blue">@u.FollowersCount</span></td>
+                            <td style="text-align:right;white-space:nowrap;">
+                                <div class="d-inline-flex gap-1">
+                                    <a asp-action="Details" asp-route-id="@u.Uid" class="en-btn en-btn-soft en-btn-sm">Details</a>
+                                    @if (u.IsCurrentlySuspended)
+                                    {
+                                        <form asp-action="Reactivate" method="post" class="d-inline"
+                                              data-confirm="Reactivate @u.Name's account?"
+                                              data-confirm-title="Reactivate Student"
+                                              data-confirm-btn="Reactivate"
+                                              data-confirm-danger="0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="uid" value="@u.Uid" />
+                                            <button type="submit" class="en-btn en-btn-success-soft en-btn-sm">Reactivate</button>
+                                        </form>
+                                    }
+                                    <form asp-action="Delete" method="post" class="d-inline"
+                                          data-confirm="Delete Firestore profile document for @u.Name? This cannot be undone."
+                                          data-confirm-title="Delete Student Profile"
+                                          data-confirm-btn="Delete">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="uid" value="@u.Uid" />
+                                        <button type="submit" class="en-btn en-btn-danger-soft en-btn-sm" title="Delete profile">
+                                            @IconHelper.Icon("trash", size: 14)
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 </div>
 
 @section Scripts {
     <script>
-        document.getElementById('userSearch').addEventListener('input', function () {
-            const q = this.value.toLowerCase();
+        function csvCell(val) {
+            let s = String(val ?? '');
+            if (/^[=+\-@@]/.test(s)) s = "'" + s; // prevent spreadsheet formula injection
+            return '"' + s.replace(/"/g, '""') + '"';
+        }
+        function exportUsersCsv() {
+            const rows = [['Name', 'Email', 'UID', 'Major', 'Status']];
             document.querySelectorAll('#usersTable tbody tr').forEach(tr => {
-                tr.style.display = tr.dataset.search.includes(q) ? '' : 'none';
-            });
-        });
-
-        function exportCsv() {
-            const rows = [['Name', 'Email', 'UID', 'Followers']];
-            document.querySelectorAll('#usersTable tbody tr').forEach(tr => {
-                if (tr.style.display === 'none') return;
                 rows.push([
-                    tr.querySelector('.um-name').innerText,
-                    tr.querySelector('.um-email').innerText,
-                    tr.querySelector('.um-uid').innerText,
-                    tr.querySelector('.um-pill').innerText.replace(' followers', '')
+                    csvCell(tr.dataset.name),
+                    csvCell(tr.dataset.email),
+                    csvCell(tr.dataset.uid),
+                    csvCell(tr.dataset.major),
+                    csvCell(tr.dataset.status)
                 ]);
             });
-            const csv = rows.map(r => r.map(c => '"' + c.replace(/"/g, '""') + '"').join(',')).join('\n');
+            const csv = rows.map(r => r.join(',')).join('\n');
             const a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-            a.download = 'users.csv';
+            a.download = 'edunest-students.csv';
             a.click();
         }
     </script>

@@ -1,8 +1,163 @@
 ﻿@model EduNestAdmin.Models.TodoViewModel
 @{
-    ViewData["Title"] = "To-do-list";
+    ViewData["Title"] = "Todo Analytics";
 }
-<div>
-    <h2>To do list!</h2>
+
+<div class="en-page-header">
+    <div>
+        <h2 class="en-page-title">Privacy-Protected Todo Analytics</h2>
+        <p class="en-page-subtitle">Aggregate study planner adoption and completion trends across EduNest students.</p>
+    </div>
 </div>
 
+<div class="en-alert en-alert--info mb-4">
+    @IconHelper.Icon("admins", size: 18)
+    <div style="font-size:13px;">
+        <strong>Privacy Protection Guarantee:</strong> Task titles, descriptions, and subtask text are strictly excluded via Firestore field projection (<code>Select</code>).
+        Only anonymous counts, completion states, schedules, and reminder flags are aggregated here.
+    </div>
+</div>
+
+<section class="en-kpi-grid">
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Total Planner Tasks</span><span class="en-kpi-icon">@IconHelper.Icon("todo", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.TotalTasks</div>
+        <div class="en-kpi-meta">@Model.CompletedTasks completed &middot; @Model.PendingTasks pending</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Completion Rate</span><span class="en-kpi-icon en-kpi-icon--success">@IconHelper.Icon("check-circle", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.CompletionRatePercent%</div>
+        <div class="en-kpi-meta">Subtasks: @Model.SubTaskCompletionRatePercent% (@Model.CompletedSubTasks/@Model.TotalSubTasks)</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Student Adoption</span><span class="en-kpi-icon en-kpi-icon--info">@IconHelper.Icon("users", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.AdoptionRatePercent%</div>
+        <div class="en-kpi-meta">@Model.ActivePlannerUsers of @Model.TotalStudents students</div>
+    </div>
+    <div class="en-kpi-card">
+        <div class="en-kpi-top"><span class="en-kpi-label">Reminder Usage</span><span class="en-kpi-icon en-kpi-icon--warn">@IconHelper.Icon("notifications", size: 18)</span></div>
+        <div class="en-kpi-value">@Model.ReminderRatePercent%</div>
+        <div class="en-kpi-meta">@Model.TasksWithReminders tasks with reminders</div>
+    </div>
+</section>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-12">
+        <div class="en-card">
+            <div class="en-card-header">
+                <div>
+                    <h3 class="en-card-title">Tasks Scheduled (Last 14 Days)</h3>
+                    <span class="en-card-subtitle">Anonymous daily task volume from <code>users/{uid}/todos</code></span>
+                </div>
+                <span class="en-badge en-badge--blue">Avg @Model.AvgTasksPerActiveStudent tasks / active student</span>
+            </div>
+            <div class="en-card-body">
+                @if (Model.TotalTasks > 0)
+                {
+                    <div class="en-bar-chart" role="img" aria-label="14-day task volume chart">
+                        @foreach (var d in Model.Last14DaysActivity)
+                        {
+                            var h = d.Count > 0 ? Math.Max(6, d.Percent) : 2;
+                            <div class="en-bar-col" title="@d.Label: @d.Count task(s)">
+                                <span class="en-bar-val">@d.Count</span>
+                                <div class="en-bar-track">
+                                    <div class="en-bar-rect" style="height:@(h)%;"></div>
+                                </div>
+                                <span class="en-bar-lbl">@d.Label.Split(' ')[1]</span>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="en-empty py-4">
+                        <p class="mb-0">No student planner tasks found in Firestore yet.</p>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-md-4">
+        <div class="en-card h-100">
+            <div class="en-card-header"><h3 class="en-card-title">Time of Day</h3></div>
+            <div class="en-card-body">
+                @if (Model.TimeOfDayDistribution.Any())
+                {
+                    <div class="d-grid gap-3">
+                        @foreach (var b in Model.TimeOfDayDistribution)
+                        {
+                            <div>
+                                <div class="d-flex justify-content-between mb-1" style="font-size:13px;">
+                                    <span class="fw-medium">@b.Label</span>
+                                    <span style="color:var(--en-text-secondary);">@b.Count (@b.Percent%)</span>
+                                </div>
+                                <div class="en-progress"><div class="en-progress-fill" style="width:@(b.Percent)%;"></div></div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="mb-0" style="font-size:13px;color:var(--en-text-muted);">No data yet.</p>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="en-card h-100">
+            <div class="en-card-header"><h3 class="en-card-title">Repeat Frequency</h3></div>
+            <div class="en-card-body">
+                @if (Model.RepeatDistribution.Any())
+                {
+                    <div class="d-grid gap-3">
+                        @foreach (var b in Model.RepeatDistribution)
+                        {
+                            <div>
+                                <div class="d-flex justify-content-between mb-1" style="font-size:13px;">
+                                    <span class="fw-medium">@b.Label</span>
+                                    <span style="color:var(--en-text-secondary);">@b.Count (@b.Percent%)</span>
+                                </div>
+                                <div class="en-progress"><div class="en-progress-fill" style="width:@(b.Percent)%;background:var(--en-navy-light);"></div></div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="mb-0" style="font-size:13px;color:var(--en-text-muted);">No data yet.</p>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="en-card h-100">
+            <div class="en-card-header"><h3 class="en-card-title">Task Duration</h3></div>
+            <div class="en-card-body">
+                @if (Model.DurationDistribution.Any())
+                {
+                    <div class="d-grid gap-3">
+                        @foreach (var b in Model.DurationDistribution.Take(6))
+                        {
+                            <div>
+                                <div class="d-flex justify-content-between mb-1" style="font-size:13px;">
+                                    <span class="fw-medium">@b.Label</span>
+                                    <span style="color:var(--en-text-secondary);">@b.Count (@b.Percent%)</span>
+                                </div>
+                                <div class="en-progress"><div class="en-progress-fill" style="width:@(b.Percent)%;background:var(--en-info);"></div></div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="mb-0" style="font-size:13px;color:var(--en-text-muted);">No data yet.</p>
+                }
+            </div>
+        </div>
+    </div>
+</div>

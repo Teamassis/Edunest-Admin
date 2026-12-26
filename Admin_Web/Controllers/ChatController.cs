@@ -1,10 +1,10 @@
-﻿using Admin_Web.Models;
-using EduNestAdmin.Models;
-using EduNestAdmin.Services;
+﻿using EduNestAdmin.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EduNestAdmin.Controllers
 {
+    [Authorize(Roles = "admin,super_admin")]
     public class ChatController : Controller
     {
         private readonly FirebaseService _firebaseService;
@@ -13,10 +13,11 @@ namespace EduNestAdmin.Controllers
         {
             _firebaseService = firebaseService;
         }
- 
-        public IActionResult Index()
+
+        [HttpGet]
+        public async Task<IActionResult> Index()
         {
-            var model = new ChatViewModel();
+            var model = await _firebaseService.GetChatSummaryAsync();
             return View(model);
         }
     }
